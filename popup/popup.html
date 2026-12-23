@@ -23,14 +23,14 @@
     <input type="checkbox" role="switch" id="hideShorts">
   </label>
 
-  <label class="row">
+  <label class="row" id="debugRow" hidden>
     <span>Debug mode<small>Explains each decision in the console (F12)</small></span>
     <input type="checkbox" role="switch" id="debug">
   </label>
 
   <button id="clear" type="button">Clear memory</button>
   <p id="message" role="status">Works on the home page, search results and suggestions.</p>
-  <p><a href="../welcome/welcome.html" target="_blank">Getting started</a> <span id="version"></span></p>
+  <p><a href="../welcome/welcome.html" target="_blank">Getting started</a> <button type="button" id="version"></button></p>
 
   <script src="popup.js"></script>
 </body>

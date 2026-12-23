@@ -63,8 +63,8 @@ After an update or a change in the code, click **Reload** under the extension, t
    settle the doubts about the others. This is learned on your computer, as you browse.
 5. Still not sure: the video is "unverified" (hidden, or shown with a badge, depending on the option).
 
-To see the reason for each decision, turn on **Debug mode** in the panel, then open the
-browser console (**F12**).
+To see the reason for each decision, click the version number in the panel, turn on **Debug mode**,
+then open the browser console (**F12**).
 
 ## Feedback
 
