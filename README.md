@@ -26,7 +26,9 @@ English, without changing the order chosen by your own recommendations. Tested i
 - **Shelves of the home page** ("New music videos this week", etc.): when too few videos are left to
   fill a row, they join the main list, so there is no gap.
 - **Smoother scrolling:** the next videos of the home page are loaded about one screen in advance.
-- **End of the home page:** a message offers to load new suggestions.
+- **Longer home page:** when YouTube's main list ends, 2 to 3 screens of videos are added from the
+  themes at the top of the page ("Gaming", "Music", etc.), without repeats.
+- **End of the home page:** a message then offers to load new suggestions.
 
 It never changes your YouTube settings.
 
@@ -87,7 +89,8 @@ The extension only runs on `www.youtube.com`.
   are shown, so that wall may have fewer videos, or none.
 - A playlist can mix several languages: only its first video is checked.
 - The home page has an end: YouTube only prepares a certain number of suggestions. Since many are
-  removed, you reach it sooner. A message then offers to load new ones.
+  removed, you reach it sooner, even with the videos added from the themes. Nothing is added when
+  YouTube shows no themes, or after you click one.
 - If you scroll fast for a while, videos arrive in small groups, a few seconds apart: the number of
   checks is limited, to avoid bothering YouTube. Videos already checked are remembered.
 - Ads, autoplay (the "next" button), the suggestions inside the full screen player and the cards that

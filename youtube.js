@@ -232,8 +232,9 @@
   }
 
   // The main lists, and how YouTube adds more items to them.
+  const HOME_FEED = 'browse-feedFEwhat_to_watch';
   const FEEDS = {
-    'browse-feedFEwhat_to_watch': { endpoint: 'browse', answer: 'onResponseReceivedActions' },
+    [HOME_FEED]: { endpoint: 'browse', answer: 'onResponseReceivedActions' },
     'search-feed': { endpoint: 'search', answer: 'onResponseReceivedCommands' },
     'watch-next-feed': { endpoint: 'next', answer: 'onResponseReceivedEndpoints' }
   };
@@ -302,6 +303,70 @@
       return !hasLoader;
     });
     return !hasLoader && (isFeedLoad(data) || readVideos(data).length > 0);
+  }
+
+  // ---------- Longer home page ----------
+  // The buttons at the top of the home page ("Gaming", "Music", etc.) lead to more suggestions
+  // chosen for the user. When the main list ends, we add a loader that points to one of them:
+  // YouTube sends its usual request by itself, and the answer is added below, without repeats.
+
+  const MAX_THEMES = 6;         // themes used at most...
+  const ENOUGH_EXTRA = 18;      // ...or fewer, once this many videos were added (2 to 3 screens)
+  const VIDEOS_PER_THEME = 15;  // taken from each theme, before filtering
+
+  // The themes of the home page, or null if this answer does not mention them.
+  // Empty if the user chose a theme (the whole list is replaced): the page must stay on it.
+  function readThemes(data) {
+    const commands = data[FEEDS[HOME_FEED].answer];
+    if (Array.isArray(commands) && commands.some(({ reloadContinuationItemsCommand: reload }) =>
+      reload && reload.targetId === HOME_FEED)) return [];
+    let bar = null;
+    walk(data, (key, value) => {
+      if (!bar && key === 'feedFilterChipBarRenderer') bar = value;
+      return !bar;
+    });
+    if (!bar) return null;
+    const chips = (bar.contents || []).map((chip) => chip.chipCloudChipRenderer).filter(Boolean);
+    if (!chips.length || !chips[0].isSelected) return [];
+    // The last buttons are not themes ("Watched", "New to you", etc.).
+    return chips.slice(1, -3).map((chip) => chip.navigationEndpoint)
+      .filter((endpoint) => endpoint && endpoint.continuationCommand && endpoint.continuationCommand.token);
+  }
+
+  function createThemeLoader({ clickTrackingParams, commandMetadata, continuationCommand: { token, request } }) {
+    return { continuationItemRenderer: {
+      trigger: 'CONTINUATION_TRIGGER_ON_ITEM_SHOWN',
+      continuationEndpoint: { clickTrackingParams, commandMetadata, continuationCommand: { token, request } }
+    } };
+  }
+
+  // A theme normally replaces the whole page. Turns its answer into a few more items.
+  function convertTheme(data, shownIds) {
+    const { answer } = FEEDS[HOME_FEED];
+    let items = [];
+    walk(data[answer], (key, value) => {
+      if (value.targetId === HOME_FEED && Array.isArray(value.continuationItems)) items = items.concat(value.continuationItems);
+      return !items.length;
+    });
+    const taken = [];
+    let count = 0;
+    for (const element of items) {
+      const [video] = element.richItemRenderer ? readVideos(element) : [];
+      if (!video || shownIds.has(video.id)) continue;
+      taken.push(element);
+      count += 1;
+      if (count === VIDEOS_PER_THEME) break;
+    }
+    return {
+      responseContext: data.responseContext,
+      frameworkUpdates: data.frameworkUpdates,
+      [answer]: [{ appendContinuationItemsAction: { continuationItems: taken, targetId: HOME_FEED } }]
+    };
+  }
+
+  function findShownIds() {
+    const links = document.querySelectorAll('ytd-rich-grid-renderer ytd-rich-item-renderer a[href*="/watch?v="]');
+    return new Set([...links].map((link) => new URL(link.href).searchParams.get('v')));
   }
 
   // When a video is clicked, YouTube receives [ {player}, {suggestions} ] as a stream.
@@ -499,6 +564,51 @@
     const deferred = [];   // first lists put on hold
     let homeEnded = false;       // YouTube has nothing more to add to the home page
     let homeEndVisible = false;
+    let themes = [];             // themes that can still be used to extend the home page
+    let themesUsed = 0;
+    let themeToken = null;       // theme that YouTube is about to ask for
+    let countBefore = 0;         // videos on the page before the first theme
+
+    function resetThemes(data) {
+      const found = readThemes(data);
+      if (!found) return;
+      themes = found;
+      themesUsed = 0;
+      themeToken = null;
+    }
+
+    // If this list is the last one, adds a loader for the next theme.
+    function extendHome(data) {
+      if (!isLastList(data) || !themes.length || themesUsed >= MAX_THEMES) return;
+      const action = (data[FEEDS[HOME_FEED].answer] || []).map((command) => command.appendContinuationItemsAction)
+        .find((more) => more && more.targetId === HOME_FEED);
+      if (!action) return;
+      const theme = themes.shift();
+      themesUsed += 1;
+      themeToken = theme.continuationCommand.token;
+      action.continuationItems = [...(action.continuationItems || []), createThemeLoader(theme)];
+    }
+
+    // The user clicks a theme: YouTube must replace the page as usual, even if we were about to
+    // use the same one (both requests look exactly the same).
+    document.addEventListener('click', (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target || !target.closest('ytd-feed-filter-chip-bar-renderer, yt-chip-cloud-chip-renderer, chip-view-model')) return;
+      themes = [];
+      themeToken = null;
+    }, true);
+
+    // If YouTube is asking for a theme that we added, returns its answer as more items.
+    async function receiveTheme(response, bodyText) {
+      const token = themeToken;
+      if (!token || !(await bodyText).includes(token)) return null;
+      themeToken = null;
+      const shownIds = findShownIds();
+      if (themesUsed === 1) countBefore = shownIds.size;
+      const data = convertTheme(await response.clone().json(), shownIds);
+      if (handlers.isActive() && shownIds.size - countBefore < ENOUGH_EXTRA) extendHome(data);
+      return data;
+    }
     const originalTitles = new Map();   // video ID -> title given to the player
 
     function receivePlayer(data) {
@@ -521,7 +631,10 @@
       if (active === false) return;
       const surface = endpoint && findSurface(endpoint, data);
       if (!surface) return;
-      if (surface === HOME) homeEnded = isLastList(data);
+      if (surface === HOME) {
+        homeEnded = isLastList(data);
+        resetThemes(data);
+      }
       if (active && endpoint === 'next') restorePageTitle(data, originalTitles);
       const videos = readVideos(data);
       if (!videos.length) return;
@@ -683,13 +796,25 @@
           handlers.onError('list on hold', error);
         }
       }
-      const response = await originalFetch.apply(self, args);
-      if (!response.ok || handlers.isActive() === false) return response;
+      const themeCopy = endpoint === 'browse' && themeToken
+        ? readBody(args[0] instanceof Request ? args[0].clone() : args[0], args[1]).catch(() => '') : null;
+      let response = await originalFetch.apply(self, args);
+      if (!response.ok) return response;
       try {
-        const data = await response.clone().json();
-        const surface = findSurface(endpoint, data);
+        const themeData = themeCopy && await receiveTheme(response, themeCopy);
+        if (themeData) response = toResponse(themeData, response);
+        if (handlers.isActive() === false) return response;
+        const data = themeData || await response.clone().json();
+        const surface = themeData ? HOME : findSurface(endpoint, data);
         const videos = surface ? readVideos(data) : [];
-        if (surface === HOME) homeEnded = isLastList(data);
+        if (surface === HOME) {
+          if (!themeData) {
+            resetThemes(data);
+            extendHome(data);
+            response = toResponse(data, response);
+          }
+          homeEnded = isLastList(data);
+        }
         if (!videos.length) {
           // Only Shorts, for example: nothing to check, but it still counts as a poor load.
           if (surface && isFeedLoad(data) && !isLastList(data)) await handlers.onEmptyLoad();
@@ -861,5 +986,5 @@
     return data.title ? { title: data.title } : { missing: true };
   }
 
-  globalThis.EOY_YouTube = { listen, fetchDetails, fetchOriginalTitle, currentVideoId, hideShorts, loadAhead, readVideos, readPlayer, findSurface, applyActions, createSplitter, isRefusal, isLastList, splitList };
+  globalThis.EOY_YouTube = { listen, fetchDetails, fetchOriginalTitle, currentVideoId, hideShorts, loadAhead, readVideos, readPlayer, findSurface, applyActions, createSplitter, isRefusal, isLastList, splitList, readThemes, createThemeLoader, convertTheme };
 })();

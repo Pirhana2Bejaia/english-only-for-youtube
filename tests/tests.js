@@ -1,7 +1,7 @@
 // Runs every test and shows the result in the page.
 
 const { classifyTitle, classifySpoken, classifyVideo, classifyCollection, applyChannel, settleByChannel, detectLanguage } = EOY_Language;
-const { readVideos, readPlayer, findSurface, applyActions, createSplitter, hideShorts, isRefusal, isLastList, splitList } = EOY_YouTube;
+const { readVideos, readPlayer, findSurface, applyActions, createSplitter, hideShorts, isRefusal, isLastList, splitList, readThemes, createThemeLoader, convertTheme } = EOY_YouTube;
 let passed = 0;
 let failed = 0;
 
@@ -195,6 +195,25 @@ section('Long list shown in parts', [
   check('Our loader ends the first part, YouTube\'s ends the rest', [readTokens(longList), readTokens(restOfList)], [['EOYtest'], ['YOUTUBE']]),
   check('A list without a loader is not cut', splitList(moreHome(...manyVideos), 'EOYtest'), null),
   check('A short list is not cut', splitList(moreHome(homeVideo, realLoader), 'EOYtest'), null)
+]);
+
+const chip = (token, isSelected = false) => ({ chipCloudChipRenderer: { isSelected, navigationEndpoint: token
+  ? { continuationCommand: { token, request: 'BROWSE', command: { showReloadUiCommand: {} } } } : undefined } });
+const homePage = (...chips) => ({ contents: { header: { feedFilterChipBarRenderer: { contents: chips } } } });
+const themeAnswer = { onResponseReceivedActions: [{ reloadContinuationItemsCommand: { targetId: 'browse-feedFEwhat_to_watch',
+  continuationItems: [...fourIds.map(richItem), realLoader] } }] };
+const readThemeTokens = (data) => (readThemes(data) || []).map((theme) => theme.continuationCommand.token);
+const converted = convertTheme(themeAnswer, new Set(['shelf000002']));
+section('Longer home page', [
+  check('Themes: neither "All" nor the last three buttons',
+    readThemeTokens(homePage(chip(null, true), chip('music'), chip('games'), chip('recent'), chip('watched'), chip('new'))), ['music', 'games']),
+  check('Nothing is added to a theme chosen by the user', readThemes(themeAnswer), []),
+  check('An answer without themes changes nothing', readThemes(moreHome(homeVideo)), null),
+  check('The theme no longer replaces the page: videos are added, without repeats or its loader',
+    [readVideos(converted).map((video) => video.id), isLastList(converted)], [['shelf000001', 'shelf000003', 'shelf000004'], true]),
+  check('Our loader keeps the token but not the "replace the page" command',
+    createThemeLoader(chip('music').chipCloudChipRenderer.navigationEndpoint).continuationItemRenderer.continuationEndpoint.continuationCommand,
+    { token: 'music', request: 'BROWSE' })
 ]);
 
 section('Streamed answer', [
