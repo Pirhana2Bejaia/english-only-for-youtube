@@ -80,6 +80,8 @@ without cookies (about 3 KB), only for unknown videos: up to 150 at once, then 3
 If it fails, the extension only asks for the title (oEmbed). Nothing is asked when the other videos
 of the channel already leave no doubt.
 
+Details: [privacy policy](PRIVACY.md).
+
 The only permission is `storage`, to remember your settings and the videos already checked.
 The extension only runs on `www.youtube.com`.
 
