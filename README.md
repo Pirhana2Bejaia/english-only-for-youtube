@@ -36,13 +36,15 @@ It never changes your YouTube settings.
 
 ## Install
 
-1. Open `chrome://extensions` (or `edge://extensions`).
-2. Turn on **Developer mode**.
-3. Click **Load unpacked** and choose this folder.
-4. A start page opens. It explains how to get more English recommendations: a YouTube channel
+1. On the GitHub page, click **Code**, then **Download ZIP**. Extract the file, and keep the folder:
+   the browser needs it.
+2. Open `chrome://extensions` (or `edge://extensions`).
+3. Turn on **Developer mode**.
+4. Click **Load unpacked** and choose the extracted folder, the one that contains `manifest.json`.
+5. A start page opens. It explains how to get more English recommendations: a YouTube channel
    reserved for English, the language, the country and the preferred languages. You can open it
    again from the extension's panel (**Getting started**).
-5. Pin the extension: click the puzzle piece in the toolbar, then the pin (or the eye in Edge).
+6. Pin the extension: click the puzzle piece in the toolbar, then the pin (or the eye in Edge).
    Reload the YouTube tabs that were already open (**F5**).
 
 After an update or a change in the code, click **Reload** under the extension, then reload every open YouTube tab
@@ -63,6 +65,12 @@ After an update or a change in the code, click **Reload** under the extension, t
 
 To see the reason for each decision, turn on **Debug mode** in the panel, then open the
 browser console (**F12**).
+
+## Feedback
+
+Ideas, bugs, or a video that should not have been shown? Open an
+[issue](https://github.com/Pirhana2Bejaia/english-only-for-youtube/issues) with the link of the video.
+If you like the project, a star helps other learners find it.
 
 ## Privacy
 
