@@ -13,6 +13,8 @@
 
   const PARALLEL_REQUESTS = 8;      // videos checked at the same time
   const MAX_PER_MINUTE = 200;       // maximum requests per minute
+  const MAX_ROOM_WAIT_MS = 61000;   // longest wait for the limit above, when scrolling very fast
+  const ROOM_MESSAGE_MS = 2000;     // explain that wait if it is longer than this
   const MAX_WAIT_MS = 4000;         // longest wait before showing a list (usually < 1 s)
   const DETECTOR_WAIT_MS = 1000;    // longest wait for the browser's language detector (usually a few ms)
   const POOR_LOAD = 4;              // fewer than 4 videos kept = a "poor" load
@@ -154,6 +156,25 @@
     return requestTimes.length < MAX_PER_MINUTE;
   }
 
+  // When the limit is reached, the next videos could not be checked, and would be hidden for nothing.
+  // So the next list waits a little: YouTube shows its loading circle meanwhile.
+  async function waitForRoom(videos) {
+    const needed = Math.min(MAX_PER_MINUTE, videos.filter((video) => !recall(video)).length);
+    const start = Date.now();
+    let explained = false;
+    const canAsk = () => sources.some((source) => Date.now() >= source.pausedUntil);
+    while (needed && settings.enabled && canAsk() && Date.now() - start < MAX_ROOM_WAIT_MS) {
+      allowedNow();   // forgets the requests older than a minute
+      if (requestTimes.length + needed <= MAX_PER_MINUTE) break;
+      if (!explained && Date.now() - start > ROOM_MESSAGE_MS) {
+        explained = true;
+        Ui.show('room', 'That was fast! Checking the next videos, one moment...');
+      }
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    if (explained) Ui.hide('room');
+  }
+
   async function askSources(id) {
     for (const source of sources) {
       if (Date.now() < source.pausedUntil) continue;
@@ -277,11 +298,12 @@
 
   let bannerTimer = null;
   let poorLoads = 0;
-  let release = null;
+  const releases = [];   // lists on hold (there may be several at once)
 
   function resetLimit() {
     poorLoads = 0;
-    if (release) release();
+    for (const release of releases.splice(0)) release();
+    Ui.hide('continue');
   }
 
   async function holdIfNeeded(kept, isContinuation) {
@@ -290,11 +312,15 @@
     if (poorLoads < MAX_POOR_LOADS) return;
     console.info(`${TAG} paused after ${MAX_POOR_LOADS} almost empty loads`);
     await new Promise((resolve) => {
-      release = resolve;
+      releases.push(resolve);
       Ui.show('continue', 'Few English videos around here.', 'Keep looking', resetLimit);
     });
-    release = null;
-    Ui.hide('continue');
+  }
+
+  // The end of the home page comes sooner than usual, because many videos were removed on the way.
+  function handleHomeEnd(isVisible) {
+    if (!isVisible) { Ui.hide('end'); return; }
+    Ui.show('end', 'YouTube has no more suggestions for now.', 'Get new ones', () => location.assign('/'));
   }
 
   // ---------- Lists ----------
@@ -322,6 +348,7 @@
   async function plan({ surface, videos, isContinuation }) {
     await ready;
     if (!settings.enabled) return null;
+    if (isContinuation) await waitForRoom(videos);
     const startedAt = performance.now();
     const tooLate = new Promise((resolve) => setTimeout(resolve, MAX_WAIT_MS, {
       verdict: 'uncertain', source: 'none', reason: 'not checked in time', title: null
@@ -347,6 +374,7 @@
     resetLimit();
     lastPlayed = {};
     Ui.hide('language');
+    Ui.hide('room');
   }
 
   async function handlePlayer(details) {
@@ -377,6 +405,8 @@
     isActive: () => (settings ? settings.enabled : null),
     knownActions,
     plan,
+    onEmptyLoad: () => ready.then(() => (settings.enabled ? holdIfNeeded(0, true) : null)),
+    onHomeEnd: handleHomeEnd,
     onPlayer: (info) => ready.then(() => (settings.enabled ? handlePlayer(info) : null))
       .catch((error) => reportError('player', error)),
     onAudioRestored: () => console.info(`${TAG} dub replaced by the original audio`),

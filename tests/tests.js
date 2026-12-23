@@ -1,7 +1,7 @@
 // Runs every test and shows the result in the page.
 
 const { classifyTitle, classifySpoken, classifyVideo, classifyCollection, applyChannel, detectLanguage } = EOY_Language;
-const { readVideos, readPlayer, findSurface, applyActions, createSplitter, hideShorts, isRefusal } = EOY_YouTube;
+const { readVideos, readPlayer, findSurface, applyActions, createSplitter, hideShorts, isRefusal, isLastList } = EOY_YouTube;
 let passed = 0;
 let failed = 0;
 
@@ -143,6 +143,16 @@ const split = (size) => {
 };
 const expectedStream = stream.replace('{"b":[1,{"c":"]"}]}', '{"b":2}');
 const single = createSplitter((text) => text.replace('1', '2'));
+
+const moreHome = (...items) => ({ onResponseReceivedActions: [
+  { appendContinuationItemsAction: { targetId: 'browse-feedFEwhat_to_watch', continuationItems: items } }] });
+const homeVideo = { videoRenderer: { videoId: 'aaaaaaaaaaa', title: { simpleText: 'A video' } } };
+section('End of the home page', [
+  check('With a loader, there is more to come', isLastList(moreHome(homeVideo, { continuationItemRenderer: {} })), false),
+  check('Without a loader, this is the end', isLastList(moreHome(homeVideo)), true),
+  check('An empty last list is the end too', isLastList(moreHome()), true),
+  check('An answer that is not a list says nothing', isLastList({ responseContext: {} }), false)
+]);
 
 section('Streamed answer', [
   check('Chunks of 1, 3, 7 and 1000 characters', [1, 3, 7, 1000].map((size) => split(size) === expectedStream),

@@ -233,6 +233,22 @@
       data[answer].some((command) => command.appendContinuationItemsAction));
   }
 
+  // More items for one of the main lists (and not comments, for example).
+  function isFeedLoad(data) {
+    return Object.values(FEEDS).some(({ answer }) => Array.isArray(data[answer]) &&
+      data[answer].some(({ appendContinuationItemsAction: more }) => more && FEEDS[more.targetId]));
+  }
+
+  // The home page is not endless: YouTube's last list comes without a loader.
+  function isLastList(data) {
+    let hasLoader = false;
+    walk(data, (key) => {
+      if (key === 'continuationItemRenderer') hasLoader = true;
+      return !hasLoader;
+    });
+    return !hasLoader && (isFeedLoad(data) || readVideos(data).length > 0);
+  }
+
   // When a video is clicked, YouTube receives [ {player}, {suggestions} ] as a stream.
   // This splitter releases each piece as soon as it is complete, after passing it to rewrite(text).
   function createSplitter(rewrite) {
@@ -402,9 +418,13 @@
   //   isActive()        -> true, false, or null while the settings are still unknown
   //   knownActions(videos) -> Map of the videos already in memory (immediate answer)
   //   plan(list)        -> promise of a complete Map, or of null to change nothing
+  //   onEmptyLoad()     -> promise: wait for it before giving YouTube a list without any video
+  //   onHomeEnd(isVisible), called when the user reaches or leaves the end of the home page
   //   onPlayer(info), onAudioRestored(), onNavigate(), onError(where, error)
   function listen(handlers, badgeText) {
     const deferred = [];   // first lists put on hold
+    let homeEnded = false;       // YouTube has nothing more to add to the home page
+    let homeEndVisible = false;
     const originalTitles = new Map();   // video ID -> title given to the player
 
     function receivePlayer(data) {
@@ -427,6 +447,7 @@
       if (active === false) return;
       const surface = endpoint && findSurface(endpoint, data);
       if (!surface) return;
+      if (surface === HOME) homeEnded = isLastList(data);
       if (active && endpoint === 'next') restorePageTitle(data, originalTitles);
       const videos = readVideos(data);
       if (!videos.length) return;
@@ -549,7 +570,12 @@
         const data = await response.clone().json();
         const surface = findSurface(endpoint, data);
         const videos = surface ? readVideos(data) : [];
-        if (!videos.length) return response;
+        if (surface === HOME) homeEnded = isLastList(data);
+        if (!videos.length) {
+          // Only Shorts, for example: nothing to check, but it still counts as a poor load.
+          if (surface && isFeedLoad(data) && !isLastList(data)) await handlers.onEmptyLoad();
+          return response;
+        }
         const actions = await handlers.plan({ surface, videos, isContinuation: isContinuation(data) });
         if (!actions) return response;
         applyActions(data, actions, badgeText);
@@ -615,7 +641,18 @@
       return promise;
     };
 
-    // --- 3. Page change ---
+    // --- 3. End of the home page ---
+    function checkHomeEnd() {
+      const page = document.documentElement;
+      const isVisible = homeEnded && location.pathname === '/' && handlers.isActive() === true &&
+        window.scrollY + window.innerHeight > page.scrollHeight - 300;
+      if (isVisible === homeEndVisible) return;
+      homeEndVisible = isVisible;
+      handlers.onHomeEnd(isVisible);
+    }
+    document.addEventListener('scroll', checkHomeEnd, { passive: true });
+
+    // --- 4. Page change ---
     document.addEventListener('yt-navigate-start', () => {
       audioDoneFor = null;
       handlers.onNavigate();
@@ -633,6 +670,7 @@
     }
     document.addEventListener('yt-navigate-finish', () => {
       updateShorts();
+      checkHomeEnd();
       for (const delay of [0, 300, 1000, 3000]) setTimeout(markShortsFilter, delay);
       if (location.pathname !== '/watch') return;
       const player = document.getElementById('movie_player');
@@ -706,5 +744,5 @@
     return data.title ? { title: data.title } : { missing: true };
   }
 
-  globalThis.EOY_YouTube = { listen, fetchDetails, fetchOriginalTitle, currentVideoId, hideShorts, readVideos, readPlayer, findSurface, applyActions, createSplitter, isRefusal };
+  globalThis.EOY_YouTube = { listen, fetchDetails, fetchOriginalTitle, currentVideoId, hideShorts, readVideos, readPlayer, findSurface, applyActions, createSplitter, isRefusal, isLastList };
 })();

@@ -11,7 +11,7 @@
     }
     .bar {
       display: flex; align-items: center; gap: 16px;
-      padding: 10px 10px 10px 18px; border-radius: 10px; background: #17202b; color: #edf1f6;
+      padding: 10px 18px; border-radius: 10px; background: #17202b; color: #edf1f6;
       font: 14px/1.4 system-ui, sans-serif; box-shadow: 0 4px 16px #0006;
     }
     button {
@@ -46,7 +46,7 @@
     if (!bars.size) host.remove();
   }
 
-  // Shows a small message with one button. It never blocks the page.
+  // Shows a small message, with or without a button. It never blocks the page.
   function show(name, message, buttonText, onClick) {
     if (!host) createHost();
     hide(name);
@@ -55,11 +55,14 @@
     bar.setAttribute('role', 'status');
     const text = document.createElement('span');
     text.textContent = message;
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = buttonText;
-    button.addEventListener('click', onClick);
-    bar.append(text, button);
+    bar.append(text);
+    if (buttonText) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = buttonText;
+      button.addEventListener('click', onClick);
+      bar.append(button);
+    }
     list.append(bar);
     bars.set(name, bar);
     if (document.body) attachHost();

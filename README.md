@@ -73,6 +73,10 @@ the extension only asks for the title (oEmbed).
 - Inside the player (full screen, end of a video), only suggestions that are already checked
   are shown, so that wall may have fewer videos, or none.
 - A playlist can mix several languages: only its first video is checked.
+- The home page has an end: YouTube only prepares a certain number of suggestions. Since many are
+  removed, you reach it sooner. A message then offers to load new ones.
+- If you scroll very fast, the page may pause for up to a minute: at most 200 videos are checked per
+  minute, to avoid bothering YouTube. Videos already checked are remembered.
 - Ads, autoplay (the "next" button), the suggestions inside the full screen player and the cards that
   authors place at the end of their own videos are not filtered.
 - Descriptions and chapters may still be translated by YouTube.
