@@ -11,7 +11,7 @@
   // Without a spoken language, ask again after 3 days: YouTube sometimes adds captions later.
   const TITLE_LIFETIME = 3 * 24 * 3600 * 1000;
   // Increase this number when the detection rules change: older results are then checked again.
-  const RULES = 3;
+  const RULES = 4;
   const LANGUAGE_CODE = /^[a-z]{2,3}(-[A-Za-z0-9]+)*$/;   // en, fil, zh-Latn...
   const VERDICTS = ['english', 'other', 'uncertain'];
 

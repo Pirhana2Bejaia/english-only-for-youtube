@@ -73,7 +73,8 @@ the extension only asks for the title (oEmbed).
 - Inside the player (full screen, end of a video), only suggestions that are already checked
   are shown, so that wall may have fewer videos, or none.
 - A playlist can mix several languages: only its first video is checked.
-- Ads, autoplay and the cards that authors place at the end of their own videos are not filtered.
+- Ads, autoplay (the "next" button), the suggestions inside the full screen player and the cards that
+  authors place at the end of their own videos are not filtered.
 - Descriptions and chapters may still be translated by YouTube.
 - Putting back the original audio relies on undocumented functions of YouTube's player. If they
   change, the video keeps the audio chosen by YouTube.
