@@ -131,3 +131,7 @@ The extension only runs on `www.youtube.com`.
 | `tests/` | Open `tests/tests.html` in the browser to run the tests |
 
 To test another title, add it to `tests/cases.js`.
+
+## License
+
+[MIT](LICENSE): you can use, change and share this code, as long as you keep the copyright notice.
