@@ -48,6 +48,30 @@ const TITLE_CASES = {
     ['世界で一番大きいピザを作ってみた', ['other']],
     ['لماذا السماء زرقاء', ['other']]
   ],
+  "Vus sur l'accueil (captures du 23/12/2026)": [
+    ['ON CRÉE UN ROBOT', ['other']],
+    ['DEUX PARISIENS DÉCOUVRENT LA FRANCE ?! (GeoGuessr)', ['other']],
+    ['iShowSpeed & Jamal BREAK CHARACTER After Rudi Calls Him FAT 😭💀', ['english']],
+    ['Pourquoi les couvertures de livres françaises sont si fades', ['other']],
+    ['ON PIÈGE DES COACHS AVEC DES JOUEURS PROS (ft. Gotaga, Squeezie)', ['other']],
+    ['BÊTISIER : FAIRE UN 2EME ALBUM - MISTER V', ['other']],
+    ['Derniers réglages avant la retraite de Jake Paul.', ['other']],
+    ['the art of becoming disgustingly locked in (even if you\'re a lazy student)', ['english']],
+    ['BEST OF 2026', ['uncertain']],
+    ['Xu Xin at 17', ['uncertain']],
+    ['TABLETENNIS YELLOW CARDS COMPILATION #19', ['uncertain']]
+  ],
+  'Ne jamais retirer sur un nom ou un accent': [
+    ['Mbappé Dembélé Highlights', ['uncertain']],
+    ['Les Misérables - I Dreamed a Dream', ['english', 'uncertain']],
+    ['Brentford 1 Newcastle United 4 | Premier League Highlights', ['english', 'uncertain']],
+    ["Ballon d'Or: Mbappé & Dembélé Skills", ['english', 'uncertain']],
+    ['El Niño Explained', ['english', 'uncertain']],
+    ['La La Land - Full Soundtrack', ['english', 'uncertain']],
+    ['La Casa de Papel Season 5 Ending Explained', ['english', 'uncertain']],
+    ['Le Mans 24 Hours 2026 Full Race', ['english', 'uncertain']],
+    ['Le Petit Prince read in English', ['english', 'uncertain']]
+  ],
   'Pièges : noms propres et musique': [
     ['Luis Fonsi - Despacito ft. Daddy Yankee', ['uncertain', 'other']],
     ['Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster)', ['english', 'uncertain']],

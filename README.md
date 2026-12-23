@@ -8,9 +8,11 @@ Elle ne retire encore aucune vidéo.
 
 ## Installer
 
-1. Ouvre `chrome://extensions` (ou `edge://extensions`).
-2. Active le **Mode développeur**.
-3. Clique sur **Charger l'extension non empaquetée** et choisis ce dossier.
+1. Ouvre `edge://extensions` (ou `chrome://extensions`).
+2. Active **Developer mode** (« Mode développeur »).
+3. Clique sur **Load unpacked** (« Charger l'extension non empaquetée ») et choisis ce dossier.
+
+Après une modification du code : clique sur **Reload** sous l'extension, puis recharge YouTube (**F5**).
 
 ## Tester la détection
 

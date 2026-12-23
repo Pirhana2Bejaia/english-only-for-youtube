@@ -34,7 +34,8 @@
       nosotros mi mis tu tus su sus que qué quien quién cuando cuándo donde dónde por porque cómo como
       en con sin para más menos muy no nunca siempre todo todos toda todas pero o si al ha han he hay
       hacer hace hice puede puedo así también después antes entre mejor peor mundo vida día días años
-      hombre mujer gente nuevo nueva contra nadie nada real`,
+      hombre mujer gente nuevo nueva contra nadie nada real
+      entrevista completa españa española gobierno`,
     pt: `o a os as um uma uns umas de do da dos das e é são era foi ser este esta isso isto eu você vocês ele ela nós
       meu minha seu sua que quem quando onde por porque como em no na nos nas com sem para pra mais menos
       muito não nunca sempre tudo todos todas mas ou se ao há tem fazer fiz pode também depois antes
@@ -47,7 +48,7 @@
       wir ihr mein meine dein deine was wer wann wo warum wie in im mit ohne für von vom zu zum zur auf aus
       bei nach mehr weniger sehr nicht kein keine nie immer alles alle aber oder wenn als auch noch
       hat haben habe machen macht kann besten beste welt leben tag tage jahre mann frau neue neuer gegen
-      über so geht wird werden`,
+      über so geht wird werden deutsch deutsche lernen sprechen verstehen sätze wörter durch`,
     nl: `de het een en is zijn was dit dat deze ik jij je hij zij wij we mijn jouw wat wie wanneer waar waarom hoe
       in met zonder voor van naar op uit bij meer minder zeer niet geen nooit altijd alles alle maar of
       als ook nog heeft hebben heb maken kan beste wereld leven dag dagen jaar man vrouw nieuwe tegen`,
@@ -71,7 +72,28 @@
     together target grocery store professional athlete deadliest strictest craziest scariest happened morning night
     week weekend month months year christmas lights walk things places history science secret secrets truth story
     explaining explains review tips mistakes easy hard simple beautiful funny moments behind scenes ultimate
-    being social after parties meal cooking recipe healthy workout guide beginners english speaking`.split(/\s+/));
+    being social after parties meal cooking recipe healthy workout guide beginners english speaking
+    full one two three later already another same few many much documentary practice lesson lessons surprising facts
+    funniest awesome oddly serious issues cute horse natural entire spot stars calls break breaks character cards
+    yellow scores strikers sink end ending dream dreams cheap worth young woman women men kids friends fight
+    against season round finally reacts reaction explained visit music nature peaceful calming movie works summary
+    spain germany italy japan french german spanish japanese chinese`.split(/\s+/));
+
+  // Mots français courants dans les titres, en plus des petits mots.
+  const FRENCH_TITLE_WORDS = new Set(`deux trois quatre cinq six sept huit neuf dix crée créer créé créent découvre
+    découvrent découvrir découverte teste testé testent tester piège pièges piégé fin mot mots oublié complet complète
+    bon bonne bonnes prof extrait recette recettes facile rapide humour parisien parisiens parisienne joueur joueurs
+    dernier derniers dernière dernières première histoire français française françaises vidéo vidéos
+    épisode veux veut dois doit devient deviens joue jouer jouent mange manger cuisine maison monter gagne gagner
+    réagit réagis réaction raconte explique expliqué secret secrets débat enquête reportage émission santé argent
+    apprendre comprendre meurtre guerre école travail nuit semaine mois année années petite petits grande
+    vulgarisation scientifique bêtisier astuces remplacé téléphone personnes répondent pires cours voyage japon chine espagne commencer
+    seule seul moi parfait nourriture`.split(/\s+/));
+
+  // Beaucoup de mots en -ing sont anglais, sauf ceux que le français a empruntés.
+  const BORROWED_ING = new Set(`gaming shopping camping parking marketing streaming training casting coaching meeting
+    building planning unboxing footing jogging brushing dressing ring king string boeing beijing trading bowling
+    boxing karting living timing lifting stretching`.split(/\s+/));
 
   // « Paris vlog in French » : le titre est anglais, mais il annonce une autre langue parlée.
   const OTHER_LANGUAGE_NOTICE = /\b(?:in|speaking|speak) (?:french|spanish|german|italian|portuguese|arabic|hindi|japanese|korean|chinese|russian|turkish|dutch|polish)\b|\b(?:vostfr|vost|eng(?:lish)? subs?|english subtitles)\b/i;
@@ -86,7 +108,7 @@
 
   // Mots accentués courants dans les titres anglais : ils ne prouvent rien.
   const NEUTRAL_WORDS = new Set(['pokémon', 'beyoncé', 'café', 'cafés', 'cliché', 'fiancé',
-    'fiancée', 'résumé', 'déjà', 'décor', 'naïve', 'rosé', 'touché', 'exposé', 'façade']);
+    'fiancée', 'résumé', 'déjà', 'décor', 'naïve', 'rosé', 'touché', 'exposé', 'façade', "d'or"]);
 
   const LANGUAGE_NAMES = {
     en: 'anglais', fr: 'français', es: 'espagnol', pt: 'portugais', it: 'italien', de: 'allemand',
@@ -109,6 +131,7 @@
       .normalize('NFC')
       .replace(/https?:\/\/\S+/gi, ' ')
       .replace(/[#@][\p{L}\p{N}_.]+/gu, ' ')
+      .replace(/\bUS\b/g, ' ')   // « US Open » n'est pas le mot anglais « us »
       .replace(/[([](?:ft|feat|avec|with)\b[^)\]]*[)\]]/giu, ' ')
       .replace(/[’‘ʼ]/g, "'");
   }
@@ -141,23 +164,29 @@
     // 2. Petits mots : chaque langue marque des points.
     const words = splitWords(text);
     const score = {};
+    const hits = {};   // nombre de vrais mots reconnus par langue (les accents ne comptent pas)
     const add = (lang, points) => { score[lang] = (score[lang] || 0) + points; };
+    const addWord = (lang, points) => { add(lang, points); hits[lang] = (hits[lang] || 0) + 1; };
     let accentPoints = 0;
     for (const word of words) {
       const langs = WORD_INDEX.get(word);
       if (langs) {
-        for (const lang of langs) add(lang, 1 / langs.length);
-      } else if (FRENCH_ELISION.test(word)) {
-        add('fr', 1);
-      } else if (ENGLISH_TITLE_WORDS.has(word)) {
-        add('en', 0.5);
+        for (const lang of langs) addWord(lang, 1 / langs.length);
+      } else if (FRENCH_ELISION.test(word) && !NEUTRAL_WORDS.has(word)) {
+        addWord('fr', 1);
+      } else {
+        const looksEnglish = ENGLISH_TITLE_WORDS.has(word) || /\p{L}{3,}'s$/u.test(word) ||
+          (/^[a-z]{3,}ing$/.test(word) && !BORROWED_ING.has(word));
+        if (looksEnglish) addWord('en', 0.5);
+        if (FRENCH_TITLE_WORDS.has(word)) addWord('fr', looksEnglish ? 0.5 : 1);
       }
       if (NEUTRAL_WORDS.has(word)) continue;
       const telltale = TELLTALE_LETTERS.find(([letter]) => letter.test(word));
       if (telltale) add(telltale[1], 1);
       else if (FRENCH_LETTERS.test(word) && accentPoints < 1.5) { add('fr', 0.75); accentPoints += 0.75; }
     }
-    if (/[¿¡]/.test(text)) add('es', 1.5);
+    if (/[¿¡]/.test(text)) { addWord('es', 1.5); addWord('es', 0); }
+    if (/\bin english\b/i.test(text)) add('en', 1);
 
     const english = score.en || 0;
     const [otherLang, other] = Object.entries(score)
@@ -166,8 +195,9 @@
     const details = `anglais ${english.toFixed(1)} / ` +
       `${otherLang ? LANGUAGE_NAMES[otherLang] : 'autre'} ${other.toFixed(1)}`;
 
-    // 3. Décision. Il faut assez d'indices ET un écart net.
-    if (other >= 1.4 && other >= english * 2) {
+    // 3. Décision. Il faut assez d'indices ET un écart net. Pour retirer une vidéo, il faut en plus
+    // deux vrais mots : « Mbappé Dembélé Highlights » a des accents, mais n'est pas forcément français.
+    if (other >= 1.4 && other >= english * 2 && hits[otherLang] >= 2) {
       return answer('other', `titre ${LANGUAGE_NAMES[otherLang]} (${details})`, otherLang);
     }
     if (OTHER_LANGUAGE_NOTICE.test(text)) return answer('uncertain', 'le titre annonce une autre langue');
