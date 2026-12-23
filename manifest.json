@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "English Only for YouTube",
-  "version": "0.7.1",
+  "version": "1.0.0",
   "description": "Learn English with YouTube: only show videos spoken in English.",
   "minimum_chrome_version": "111",
   "permissions": ["storage"],
@@ -9,6 +9,7 @@
     "default_title": "English Only for YouTube",
     "default_popup": "popup/popup.html"
   },
+  "background": { "service_worker": "background.js" },
   "content_scripts": [
     {
       "matches": ["https://www.youtube.com/*"],

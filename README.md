@@ -23,16 +23,22 @@ English, without changing the order chosen by your own recommendations. Tested i
   in the extension's panel.
 - **Almost nothing left:** after 4 nearly empty loads in a row, loading pauses and a
   "Keep looking" button appears.
+- **End of the home page:** a message offers to load new suggestions.
 
-Coming next: a welcome page.
+It never changes your YouTube settings.
 
 ## Install
 
 1. Open `chrome://extensions` (or `edge://extensions`).
 2. Turn on **Developer mode**.
 3. Click **Load unpacked** and choose this folder.
+4. A start page opens. It explains how to get more English recommendations: a YouTube channel
+   reserved for English, the language, the country and the preferred languages. You can open it
+   again from the extension's panel (**Getting started**).
+5. Pin the extension: click the puzzle piece in the toolbar, then the pin (or the eye in Edge).
+   Reload the YouTube tabs that were already open (**F5**).
 
-After changing the code, click **Reload** under the extension, then reload every open YouTube tab
+After an update or a change in the code, click **Reload** under the extension, then reload every open YouTube tab
 (**F5**): until then, they keep running the old version. The version is shown in the panel.
 
 ## How the language is found
@@ -55,8 +61,12 @@ browser console (**F12**).
 
 No server and no data collection. The memory (3,000 videos at most) stays on your computer.
 The only added request asks YouTube for the language and original title of a video. It is sent
-without cookies (about 3 KB), once per unknown video, 200 times per minute at most. If it fails,
-the extension only asks for the title (oEmbed).
+without cookies (about 3 KB), only for unknown videos: up to 150 at once, then 3 per second at most.
+If it fails, the extension only asks for the title (oEmbed). Nothing is asked when the other videos
+of the channel already leave no doubt.
+
+The only permission is `storage`, to remember your settings and the videos already checked.
+The extension only runs on `www.youtube.com`.
 
 ## Known limits
 
@@ -69,19 +79,21 @@ the extension only asks for the title (oEmbed).
 - If no check works at all (network problem, for example), every video is unverified, so lists are
   empty. Turn off **Hide unverified videos** or the extension itself.
 - YouTube sometimes gets the language wrong, especially for music and videos without speech.
-- A list is displayed after 4 seconds at most: a video not checked by then is unverified.
+- A video whose check takes more than 4 seconds is unverified.
 - Inside the player (full screen, end of a video), only suggestions that are already checked
   are shown, so that wall may have fewer videos, or none.
 - A playlist can mix several languages: only its first video is checked.
 - The home page has an end: YouTube only prepares a certain number of suggestions. Since many are
   removed, you reach it sooner. A message then offers to load new ones.
-- If you scroll very fast, the page may pause for up to a minute: at most 200 videos are checked per
-  minute, to avoid bothering YouTube. Videos already checked are remembered.
+- If you scroll fast for a while, videos arrive in small groups, a few seconds apart: the number of
+  checks is limited, to avoid bothering YouTube. Videos already checked are remembered.
 - Ads, autoplay (the "next" button), the suggestions inside the full screen player and the cards that
   authors place at the end of their own videos are not filtered.
 - Descriptions and chapters may still be translated by YouTube.
 - Putting back the original audio relies on undocumented functions of YouTube's player. If they
   change, the video keeps the audio chosen by YouTube.
+- A channel that speaks several languages may be misjudged: once at least 3 of its videos are known
+  to be in the same other language, the others are hidden without checking.
 - Channel pages, subscriptions and history are not filtered by language.
 - Shorts are hidden, not filtered by language. A Short opened from a direct link still plays.
 - If YouTube changes its structure, filtering may stop working; the page itself stays normal.
@@ -97,6 +109,8 @@ the extension only asks for the title (oEmbed).
 | `ui.js` | The small messages at the bottom of the page |
 | `bridge.js` | Settings and memory |
 | `popup/` | The panel behind the icon |
+| `welcome/` | The start page |
+| `background.js` | Opens the start page after the installation |
 | `tests/` | Open `tests/tests.html` in the browser to run the tests |
 
 To test another title, add it to `tests/cases.js`.
