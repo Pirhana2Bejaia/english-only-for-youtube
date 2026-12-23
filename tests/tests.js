@@ -1,7 +1,7 @@
 // Runs every test and shows the result in the page.
 
-const { classifyTitle, classifySpoken, classifyVideo, classifyCollection, applyChannel, detectLanguage } = EOY_Language;
-const { readVideos, readPlayer, findSurface, applyActions, createSplitter, hideShorts, isRefusal, isLastList } = EOY_YouTube;
+const { classifyTitle, classifySpoken, classifyVideo, classifyCollection, applyChannel, settleByChannel, detectLanguage } = EOY_Language;
+const { readVideos, readPlayer, findSurface, applyActions, createSplitter, hideShorts, isRefusal, isLastList, splitList } = EOY_YouTube;
 let passed = 0;
 let failed = 0;
 
@@ -61,6 +61,12 @@ section('Playlists, mixes and podcasts', COLLECTION_CASES.map(([title, first, ex
 section('What the channel usually speaks', CHANNEL_CASES.map(([verdict, source, english, other, expected]) => {
   const result = applyChannel({ verdict, source, reason: '' }, { english, other });
   return [result.verdict === expected, `${verdict} (${source}), channel: ${english} / ${other}`, result.verdict, result.reason];
+}));
+
+section('Channel known well enough to ask nothing', SETTLED_CASES.map(([shownTitle, dubbed, english, other, expected]) => {
+  const result = settleByChannel({ shownTitle, dubbed }, { english, other });
+  const verdict = result ? result.verdict : null;
+  return [verdict === expected, `${shownTitle}${dubbed ? ' (dubbed)' : ''}, channel: ${english} / ${other}`, verdict, result ? result.reason : 'ask YouTube'];
 }));
 
 section('Language of a description', DESCRIPTION_CASES.map(([text, expected]) => {
@@ -152,6 +158,23 @@ section('End of the home page', [
   check('Without a loader, this is the end', isLastList(moreHome(homeVideo)), true),
   check('An empty last list is the end too', isLastList(moreHome()), true),
   check('An answer that is not a list says nothing', isLastList({ responseContext: {} }), false)
+]);
+
+const manyVideos = Array.from({ length: 20 }, (_, index) => (
+  { videoRenderer: { videoId: `video${String(index).padStart(6, '0')}`, title: { simpleText: 'A video' } } }));
+const realLoader = { continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token: 'YOUTUBE' } } } };
+const longList = moreHome(...manyVideos, realLoader);
+const restOfList = splitList(longList, 'EOYtest');
+const readTokens = (data) => data.onResponseReceivedActions[0].appendContinuationItemsAction.continuationItems
+  .filter((element) => element.continuationItemRenderer)
+  .map((element) => element.continuationItemRenderer.continuationEndpoint.continuationCommand.token);
+section('Long list shown in parts', [
+  check('Every video is kept, in the same order',
+    [...readVideos(longList), ...readVideos(restOfList)].map((video) => video.id), manyVideos.map((item) => item.videoRenderer.videoId)),
+  check('The first part has 9 videos', readVideos(longList).length, 9),
+  check('Our loader ends the first part, YouTube\'s ends the rest', [readTokens(longList), readTokens(restOfList)], [['EOYtest'], ['YOUTUBE']]),
+  check('A list without a loader is not cut', splitList(moreHome(...manyVideos), 'EOYtest'), null),
+  check('A short list is not cut', splitList(moreHome(homeVideo, realLoader), 'EOYtest'), null)
 ]);
 
 section('Streamed answer', [

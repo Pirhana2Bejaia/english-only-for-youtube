@@ -12,9 +12,10 @@
   delete globalThis.EOY_Ui;
 
   const PARALLEL_REQUESTS = 8;      // videos checked at the same time
-  const MAX_PER_MINUTE = 200;       // maximum requests per minute
-  const MAX_ROOM_WAIT_MS = 61000;   // longest wait for the limit above, when scrolling very fast
-  const ROOM_MESSAGE_MS = 2000;     // explain that wait if it is longer than this
+  const TANK_SIZE = 150;            // requests allowed at once...
+  const REFILL_PER_SECOND = 3;      // ...then 3 per second (180 per minute)
+  const MAX_QUEUE_WAIT_MS = 20000;  // longest wait for the limit above, when scrolling very fast
+  const SLOW_LIST_MS = 2000;        // beyond this, a list is shown in several parts
   const MAX_WAIT_MS = 4000;         // longest wait before showing a list (usually < 1 s)
   const DETECTOR_WAIT_MS = 1000;    // longest wait for the browser's language detector (usually a few ms)
   const POOR_LOAD = 4;              // fewer than 4 videos kept = a "poor" load
@@ -119,7 +120,7 @@
   // ---------- Asking for the language and title, within limits ----------
 
   const queue = [];
-  const requestTimes = [];
+  let queueTimer = null;
   const inProgress = new Map();     // avoids asking twice for the same video
   let running = 0;
   // The refusal is remembered for this tab, so that reloading the page does not start again.
@@ -150,36 +151,34 @@
     return inProgress.get(id);
   }
 
-  function allowedNow() {
+  // The limit works like a tank: each request takes one unit, and the tank refills all the time.
+  // A few lists in a row go through at once, then the pace slows down instead of stopping.
+  let tank = TANK_SIZE;
+  let tankTime = Date.now();
+
+  function readTank() {
     const now = Date.now();
-    while (requestTimes.length && now - requestTimes[0] > 60000) requestTimes.shift();
-    return requestTimes.length < MAX_PER_MINUTE;
+    tank = Math.min(TANK_SIZE, tank + ((now - tankTime) / 1000) * REFILL_PER_SECOND);
+    tankTime = now;
+    return tank;
   }
 
-  // When the limit is reached, the next videos could not be checked, and would be hidden for nothing.
-  // So the next list waits a little: YouTube shows its loading circle meanwhile.
-  async function waitForRoom(videos) {
-    const needed = Math.min(MAX_PER_MINUTE, videos.filter((video) => !recall(video)).length);
-    const start = Date.now();
-    let explained = false;
-    const canAsk = () => sources.some((source) => Date.now() >= source.pausedUntil);
-    while (needed && settings.enabled && canAsk() && Date.now() - start < MAX_ROOM_WAIT_MS) {
-      allowedNow();   // forgets the requests older than a minute
-      if (requestTimes.length + needed <= MAX_PER_MINUTE) break;
-      if (!explained && Date.now() - start > ROOM_MESSAGE_MS) {
-        explained = true;
-        Ui.show('room', 'That was fast! Checking the next videos, one moment...');
-      }
-      await new Promise((resolve) => setTimeout(resolve, 500));
-    }
-    if (explained) Ui.hide('room');
+  function takeUnit() {
+    tank = readTank() - 1;
+  }
+
+  // Time needed before the last of these videos can be asked, with those already in the queue.
+  function estimateWait(videos) {
+    if (sources.every((source) => Date.now() < source.pausedUntil)) return 0;
+    const unknown = videos.filter((video) => !inProgress.has(video.id) && !recall(video) && !settleWithChannel(video)).length;
+    const missing = queue.length + unknown - readTank();
+    return Math.min(MAX_QUEUE_WAIT_MS, Math.max(0, (missing / REFILL_PER_SECOND) * 1000));
   }
 
   async function askSources(id) {
     for (const source of sources) {
       if (Date.now() < source.pausedUntil) continue;
-      if (!allowedNow()) return { skipped: true };
-      requestTimes.push(Date.now());
+      takeUnit();
       try {
         const result = await source.ask(id);
         source.errors = Math.max(0, source.errors - 1);
@@ -199,6 +198,11 @@
 
   function runQueue() {
     while (running < PARALLEL_REQUESTS && queue.length) {
+      if (readTank() < 1) {
+        clearTimeout(queueTimer);
+        queueTimer = setTimeout(runQueue, 1000 / REFILL_PER_SECOND);
+        return;
+      }
       const { id, resolve } = queue.shift();
       running += 1;
       askSources(id).then((result) => { running -= 1; resolve(result); runQueue(); });
@@ -234,8 +238,23 @@
     return { ...cached, ...judge({ title, autoCaptions, detected, descriptionLanguage }, item), fromCache: true };
   }
 
+  function countVotes(item, audioOnly) {
+    const votes = { english: 0, other: 0 };
+    for (const [id, { verdict, source }] of channels.get(item.channelId) || []) {
+      if (id === item.id || !(verdict in votes) || (audioOnly && source !== 'audio')) continue;
+      votes[verdict] += source === 'audio' ? 2 : 1;
+    }
+    return votes;
+  }
+
+  // Saves a request when the other videos of the channel leave no doubt.
+  function settleWithChannel(item) {
+    if (item.isCollection || !item.channelId) return null;
+    return Language.settleByChannel(item, countVotes(item, true));
+  }
+
   async function decide(item) {
-    const cached = recall(item);
+    const cached = recall(item) || settleWithChannel(item);
     if (cached) return cached;
     if (item.isCollection) {
       const [detected] = await detectTexts(item.shownTitle);
@@ -253,7 +272,7 @@
 
     if (!info.title) {
       const why = info.missing ? 'private or non-embeddable video'
-        : info.skipped ? 'request limit reached' : 'no answer';
+        : 'no answer';
       return { verdict: 'uncertain', source: 'none', reason: `language and title unavailable (${why})`, title: null };
     }
     const result = judge(info, item);
@@ -266,11 +285,7 @@
     if (item.isCollection || !item.channelId) return result;
     const saved = known.get(item.id);
     if (saved && !saved.channelId) learn(item.id, { ...saved, channelId: item.channelId });
-    const votes = { english: 0, other: 0 };
-    for (const [id, { verdict, source }] of channels.get(item.channelId) || []) {
-      if (id !== item.id && verdict in votes) votes[verdict] += source === 'audio' ? 2 : 1;
-    }
-    return Language.applyChannel(result, votes);
+    return Language.applyChannel(result, countVotes(item, false));
   }
 
   function toDecision(item, result) {
@@ -313,6 +328,7 @@
     console.info(`${TAG} paused after ${MAX_POOR_LOADS} almost empty loads`);
     await new Promise((resolve) => {
       releases.push(resolve);
+      Ui.hide('wait');
       Ui.show('continue', 'Few English videos around here.', 'Keep looking', resetLimit);
     });
   }
@@ -345,12 +361,14 @@
     }));
   }
 
-  async function plan({ surface, videos, isContinuation }) {
+  let keptInParts = 0;   // a list shown in several parts counts as one load
+
+  async function plan({ surface, videos, isContinuation, isPart = false }) {
     await ready;
     if (!settings.enabled) return null;
-    if (isContinuation) await waitForRoom(videos);
     const startedAt = performance.now();
-    const tooLate = new Promise((resolve) => setTimeout(resolve, MAX_WAIT_MS, {
+    const wait = estimateWait(videos);
+    const tooLate = new Promise((resolve) => setTimeout(resolve, MAX_WAIT_MS + wait, {
       verdict: 'uncertain', source: 'none', reason: 'not checked in time', title: null
     }));
     const answers = await Promise.all(videos.map((video) => Promise.race([decide(video), tooLate])));
@@ -358,7 +376,13 @@
     report(surface, videos, results, Math.round(performance.now() - startedAt));
     const actions = new Map(videos.map((video, index) => [video.id, toDecision(video, results[index])]));
     const kept = [...actions.values()].filter(({ action }) => action !== 'remove').length;
-    await holdIfNeeded(kept, isContinuation);
+    if (isPart) {
+      keptInParts += kept;
+    } else {
+      const total = kept + keptInParts;
+      keptInParts = 0;
+      await holdIfNeeded(total, isContinuation);
+    }
     return actions;
   }
 
@@ -370,11 +394,16 @@
     bannerTimer = setTimeout(close, BANNER_MS);
   }
 
+  function handleWait(isWaiting) {
+    if (isWaiting && !releases.length) Ui.show('wait', 'Checking the language of the next videos...');
+    else Ui.hide('wait');
+  }
+
   function handleNavigation() {
     resetLimit();
     lastPlayed = {};
     Ui.hide('language');
-    Ui.hide('room');
+    Ui.hide('wait');
   }
 
   async function handlePlayer(details) {
@@ -404,6 +433,8 @@
   YouTube.listen({
     isActive: () => (settings ? settings.enabled : null),
     knownActions,
+    isSlow: (videos) => estimateWait(videos) > SLOW_LIST_MS,
+    onWait: handleWait,
     plan,
     onEmptyLoad: () => ready.then(() => (settings.enabled ? holdIfNeeded(0, true) : null)),
     onHomeEnd: handleHomeEnd,

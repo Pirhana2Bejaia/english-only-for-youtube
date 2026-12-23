@@ -214,3 +214,15 @@ const CHANNEL_CASES = [
   ['english', 'audio', 0, 20, 'english'],
   ['other', 'title', 20, 0, 'other']
 ];
+
+// Channels known well enough: [shown title, dubbed, points for English, points against, expected answer].
+// null = ask YouTube.
+const SETTLED_CASES = [
+  ['Pourquoi les couvertures sont si fades', false, 0, 6, 'other'],
+  ['How to learn anything you want', false, 0, 6, 'other'],
+  ['How to learn anything you want', false, 6, 0, 'english'],
+  ['How to learn anything you want', false, 4, 0, null],
+  ['How to learn anything you want', false, 6, 2, null],
+  ['How to learn anything you want', true, 6, 0, null],
+  ['Comment apprendre tout ce que vous voulez', false, 6, 0, null]
+];

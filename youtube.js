@@ -239,6 +239,42 @@
       data[answer].some(({ appendContinuationItemsAction: more }) => more && FEEDS[more.targetId]));
   }
 
+  // Cuts a list in two when checking all of it would take too long: the first videos are shown
+  // at once, and the rest is given when YouTube asks for more. data keeps the first part;
+  // returns the rest, or null if the list cannot be cut.
+  const PART_SIZE = 9;
+
+  function splitList(data, token) {
+    for (const { answer } of Object.values(FEEDS)) {
+      for (const { appendContinuationItemsAction: more } of Array.isArray(data[answer]) ? data[answer] : []) {
+        if (!more || !FEEDS[more.targetId]) continue;
+        const items = more.continuationItems || [];
+        const loader = items.find((element) => element.continuationItemRenderer);
+        let cut = 0;
+        for (let count = 0; cut < items.length && count < PART_SIZE; cut += 1) count += readVideos([items[cut]]).length;
+        const rest = items.slice(cut);
+        if (!loader || !readVideos(rest).length) return null;
+        more.continuationItems = [...items.slice(0, cut), createFakeLoader(loader, token)];
+        return {
+          responseContext: data.responseContext,
+          [answer]: [{ appendContinuationItemsAction: { continuationItems: rest, targetId: more.targetId } }]
+        };
+      }
+    }
+    return null;
+  }
+
+  function createToken() {
+    return `EOY${Date.now()}${Math.random().toString(36).slice(2)}`;
+  }
+
+  // When YouTube uses this loader, our fetch recognizes the token and answers instead of YouTube.
+  function createFakeLoader(loader, token) {
+    const fakeLoader = structuredClone(loader);
+    fakeLoader.continuationItemRenderer.continuationEndpoint.continuationCommand.token = token;
+    return fakeLoader;
+  }
+
   // The home page is not endless: YouTube's last list comes without a loader.
   function isLastList(data) {
     let hasLoader = false;
@@ -417,6 +453,8 @@
   // handlers:
   //   isActive()        -> true, false, or null while the settings are still unknown
   //   knownActions(videos) -> Map of the videos already in memory (immediate answer)
+  //   isSlow(videos)    -> true if checking them all would take too long
+  //   onWait(isWaiting) : YouTube has been waiting for our answer for a while, or no longer is
   //   plan(list)        -> promise of a complete Map, or of null to change nothing
   //   onEmptyLoad()     -> promise: wait for it before giving YouTube a list without any video
   //   onHomeEnd(isVisible), called when the user reaches or leaves the end of the home page
@@ -459,9 +497,8 @@
 
       if (loader && (waiting.length || !active)) {
         const { endpoint: feedEndpoint, answer } = FEEDS[feed.targetId];
-        const token = `EOY${Date.now()}${Math.random().toString(36).slice(2)}`;
-        const fakeLoader = structuredClone(loader);
-        fakeLoader.continuationItemRenderer.continuationEndpoint.continuationCommand.token = token;
+        const token = createToken();
+        const fakeLoader = createFakeLoader(loader, token);
         const items = { contents: feed.contents };
         const targetId = feed.targetId;
         const response = handlers.plan({ surface, videos: readVideos(items), isContinuation: false })
@@ -549,6 +586,42 @@
       tryAgain(1);
     }
 
+    // Tells the user when our checks keep YouTube waiting.
+    const WAIT_MS = 2500;
+    let waiting = 0;
+    async function announceWait(promise) {
+      let isLate = false;
+      const timer = setTimeout(() => {
+        isLate = true;
+        waiting += 1;
+        handlers.onWait(true);
+      }, WAIT_MS);
+      try {
+        return await promise;
+      } finally {
+        clearTimeout(timer);
+        if (isLate) {
+          waiting -= 1;
+          if (!waiting) handlers.onWait(false);
+        }
+      }
+    }
+
+    // Filters more items. The rest of a long list is prepared at once, for YouTube's next request.
+    async function filterMore(data, endpoint, surface) {
+      const token = createToken();
+      const rest = handlers.isSlow(readVideos(data)) ? splitList(data, token) : null;
+      const planned = handlers.plan({ surface, videos: readVideos(data), isContinuation: isContinuation(data), isPart: Boolean(rest) });
+      if (rest) {
+        const response = filterMore(rest, endpoint, surface)
+          .catch((error) => { handlers.onError('rest of a list', error); return rest; });
+        deferred.push({ endpoint, token, response });
+      }
+      const actions = await planned;
+      if (actions) applyActions(data, actions, badgeText);
+      return data;
+    }
+
     async function fetchList(endpoint, self, args) {
       listRequests += 1;
       if (deferred.some((entry) => entry.endpoint === endpoint)) {
@@ -556,7 +629,7 @@
         try {
           const entry = await takeDeferred(endpoint, readBody(copy, args[1]));
           if (entry) {
-            const data = await entry.response;
+            const data = await announceWait(entry.response);
             wakeLoader(data);
             return toResponse(data);
           }
@@ -576,9 +649,7 @@
           if (surface && isFeedLoad(data) && !isLastList(data)) await handlers.onEmptyLoad();
           return response;
         }
-        const actions = await handlers.plan({ surface, videos, isContinuation: isContinuation(data) });
-        if (!actions) return response;
-        applyActions(data, actions, badgeText);
+        await announceWait(filterMore(data, endpoint, surface));
         wakeLoader(data);
         return toResponse(data, response);
       } catch (error) {
@@ -744,5 +815,5 @@
     return data.title ? { title: data.title } : { missing: true };
   }
 
-  globalThis.EOY_YouTube = { listen, fetchDetails, fetchOriginalTitle, currentVideoId, hideShorts, readVideos, readPlayer, findSurface, applyActions, createSplitter, isRefusal, isLastList };
+  globalThis.EOY_YouTube = { listen, fetchDetails, fetchOriginalTitle, currentVideoId, hideShorts, readVideos, readPlayer, findSurface, applyActions, createSplitter, isRefusal, isLastList, splitList };
 })();

@@ -330,6 +330,18 @@
     return result;
   }
 
+  // Answers without asking YouTube, when at least 3 videos of the channel have a known spoken
+  // language, always the same. votes = as above, but only for the spoken language.
+  function settleByChannel({ shownTitle, dubbed }, votes) {
+    const reason = `channel: ${votes.english} points for English, ${votes.other} against, nothing to ask`;
+    if (votes.other >= 6 && !votes.english) return { verdict: 'other', source: 'channel', reason, title: shownTitle };
+    // The title must be in English too: if YouTube translated it, we need the original one.
+    if (votes.english >= 6 && !votes.other && !dubbed && classifyTitle(shownTitle).verdict === 'english') {
+      return { verdict: 'english', source: 'channel', reason, title: shownTitle };
+    }
+    return null;
+  }
+
   // Playlist, mix or podcast: judged by its first video, then by its own title.
   function classifyCollection(title, firstVideo, detected = null) {
     const written = classifyTitle(String(title || '').replace(/^Mix\s*[-–:]\s*/i, ''), false, detected);
@@ -345,5 +357,5 @@
     return { verdict, source, reason };
   }
 
-  globalThis.EOY_Language = { classifyTitle, classifySpoken, classifyVideo, classifyCollection, applyChannel, detectLanguage, nameOf };
+  globalThis.EOY_Language = { classifyTitle, classifySpoken, classifyVideo, classifyCollection, applyChannel, settleByChannel, detectLanguage, nameOf };
 })();
