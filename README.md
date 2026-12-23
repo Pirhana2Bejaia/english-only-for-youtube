@@ -33,6 +33,8 @@ After changing the code, click **Reload** under the extension, then reload YouTu
 1. **Spoken language**, requested from YouTube before the video is displayed: the original audio
    track, or else the automatic captions.
 2. **Original title**, when YouTube does not give the language (a video without speech, for example).
+   It is analysed by the browser's built-in detector (about 100 languages, offline) and by
+   word lists for 12 common languages.
 3. **Description**, as a tie-breaker: YouTube sometimes announces English captions for a video
    spoken in another language. If the title and description disagree with them, they win.
 4. Still not sure: the video is kept, with the "Unverified" badge.

@@ -31,6 +31,17 @@ section('Titles translated by YouTube', TRANSLATED_CASES.map(([title, accepted])
   return [accepted.includes(verdict), title, verdict, reason];
 }));
 
+section('Any language, with the browser\'s detector', DETECTED_CASES.map(([title, detected, accepted]) => {
+  const { verdict, reason } = classifyTitle(title, false, detected);
+  return [accepted.includes(verdict), title, verdict, reason];
+}));
+
+section('Detector and spoken language together',
+  DETECTED_VIDEO_CASES.map(([title, detected, autoCaptions, descriptionLanguage, expected]) => {
+    const { verdict, reason } = classifyVideo({ title, detected, autoCaptions, descriptionLanguage });
+    return [verdict === expected, `${title} [${autoCaptions.join(', ') || '-'} / ${descriptionLanguage || '-'}]`, verdict, reason];
+  }));
+
 section('Spoken language', SPOKEN_CASES.map(([input, expected]) => {
   const { verdict, reason } = classifySpoken(input);
   return [verdict === expected, JSON.stringify(input), verdict, reason];

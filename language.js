@@ -72,7 +72,7 @@
     together target grocery store professional athlete deadliest strictest craziest scariest happened morning night
     week weekend month months year christmas lights walk things places history science secret secrets truth story
     explaining explains review tips mistakes easy hard simple beautiful funny moments behind scenes ultimate
-    being social after parties meal cooking recipe healthy workout guide beginners english speaking
+    news tech skills speed being social after parties meal cooking recipe healthy workout guide beginners english speaking
     full one two three later already another same few many much documentary practice lesson lessons surprising facts
     funniest awesome oddly serious issues cute horse natural entire spot stars calls break breaks character cards
     yellow scores strikers sink end ending dream dreams cheap worth young woman women men kids friends fight
@@ -111,11 +111,10 @@
   const NEUTRAL_WORDS = new Set(['pokémon', 'beyoncé', 'café', 'cafés', 'cliché', 'fiancé',
     'fiancée', 'résumé', 'déjà', 'décor', 'naïve', 'rosé', 'touché', 'exposé', 'façade', "d'or"]);
 
-  const LANGUAGE_NAMES = {
-    en: 'English', fr: 'French', es: 'Spanish', pt: 'Portuguese', it: 'Italian', de: 'German',
-    nl: 'Dutch', pl: 'Polish', tr: 'Turkish', id: 'Indonesian', sv: 'Swedish', ro: 'Romanian',
-    vi: 'Vietnamese'
-  };
+  const languageNames = new Intl.DisplayNames(['en'], { type: 'language' });
+  function nameOf(code) {
+    try { return languageNames.of(code); } catch (error) { return code; }
+  }
 
   // Turns the lists above into an index: word -> languages that use it.
   const WORD_INDEX = new Map();
@@ -144,6 +143,16 @@
   // "l'anglais" is not in the list, but "l'" hints at French or Italian.
   const FRENCH_ELISION = /^(?:l|d|j|m|t|s|n|c|qu|jusqu|lorsqu|puisqu)'\p{L}{2,}/u;
 
+  // Is the title written like a sentence in another language? Used when it has no usual English word.
+  // Names start with a capital letter ("Mbappé"), so only lower-case words count here.
+  function looksForeign(text) {
+    if (text === text.toLowerCase()) return false;   // all in lower case: we cannot tell names apart
+    const lowerCase = (text.match(/\p{L}+(?:['-]\p{L}+)*/gu) || [])
+      .filter((word) => /^\p{Ll}/u.test(word) && !NEUTRAL_WORDS.has(word));
+    const accented = lowerCase.filter((word) => /[^a-z'-]/.test(word.toLowerCase()));   // not "iPhone"
+    return accented.length >= 1 || lowerCase.length >= 4;
+  }
+
   function answer(verdict, reason, language) {
     return { verdict, reason, language: language || null };
   }
@@ -151,8 +160,12 @@
   // Analyses an ORIGINAL title (not one translated by YouTube).
   // translated = true if YouTube shows another version of the title: the original is then
   // probably not in the interface language, so slightly less evidence is required.
+  // detected = { language, reliable } from the browser's built-in detector, which knows about
+  // a hundred languages (see bridge.js), or null. On a short title it can be wrong, so it must
+  // say it is reliable, agree with our own word lists, or the title must look foreign.
+  // weak = true when only the detector says "other".
   // leaning = the other language that scores higher than English, even if it is not enough to decide.
-  function classifyTitle(title, translated = false) {
+  function classifyTitle(title, translated = false, detected = null) {
     const text = cleanTitle(title);
     const letters = text.match(/\p{L}/gu) || [];
     if (letters.length === 0) return answer('uncertain', 'no words in the title');
@@ -195,21 +208,32 @@
       .filter(([lang]) => lang !== 'en')
       .sort((a, b) => b[1] - a[1])[0] || [null, 0];
     const details = `English ${english.toFixed(1)} / ` +
-      `${otherLang ? LANGUAGE_NAMES[otherLang] : 'other'} ${other.toFixed(1)}`;
+      `${otherLang ? nameOf(otherLang) : 'other'} ${other.toFixed(1)}`;
 
     const leaning = other > english && hits[otherLang] ? otherLang : null;
     const decide = (verdict, reason, language) =>
-      ({ ...answer(verdict, reason, language), leaning, words: words.length });
+      ({ ...answer(verdict, reason, language), leaning, hasEnglish: english >= 1 });
 
     // 3. Decision. It takes enough evidence AND a clear gap. Removing a video also takes
     // two real words: "Mbappé Dembélé Highlights" has accents, but is not necessarily French.
     if (other >= 1.4 && other >= english * 2 && hits[otherLang] >= 2) {
-      return decide('other', `${LANGUAGE_NAMES[otherLang]} title (${details})`, otherLang);
+      return decide('other', `${nameOf(otherLang)} title (${details})`, otherLang);
+    }
+    if (detected && !isEnglishCode(detected.language) && english < 1) {
+      const agrees = detected.language === leaning && other >= 1 && words.length >= 4;
+      const foreignSentence = english < 0.5 && words.length >= 4 && looksForeign(text);
+      if (agrees || foreignSentence || (detected.reliable && english < 0.7 && words.length >= 3)) {
+        const reason = `${nameOf(detected.language)} title according to the browser (${details})`;
+        return { ...decide('other', reason, detected.language), weak: !agrees };
+      }
     }
     if (OTHER_LANGUAGE_NOTICE.test(text)) return decide('uncertain', 'the title announces another language');
     if (words.length < 4) return decide('uncertain', `title too short (${details})`);
     if (english >= (translated ? 1 : 1.8) && english >= other * 2.5) {
       return decide('english', `English title${translated ? ' translated by YouTube' : ''} (${details})`, 'en');
+    }
+    if (detected && detected.reliable && isEnglishCode(detected.language) && !leaning) {
+      return decide('english', `English title according to the browser (${details})`, 'en');
     }
     return decide('uncertain', `ambiguous title (${details})`);
   }
@@ -237,17 +261,21 @@
   }
 
   // Language of a longer text, such as a description: 'en', 'fr'... or null if it is not clear.
-  function detectLanguage(text) {
-    const { verdict, language, words } = classifyTitle(String(text || '').slice(0, 600));
-    return verdict !== 'uncertain' && words >= 6 ? language : null;
+  function detectLanguage(text, detected = null) {
+    const start = String(text || '').slice(0, 600);
+    if (splitWords(cleanTitle(start)).length < 6) return null;
+    if (detected && detected.reliable) return isEnglishCode(detected.language) ? 'en' : detected.language;
+    const { verdict, language } = classifyTitle(start);
+    return verdict === 'uncertain' ? null : language;
   }
 
   // Final decision: the spoken language first, then the original title.
   // source = 'audio' or 'title': what the decision is based on.
+  // detected = what the browser's detector says about the title (see classifyTitle).
   // descriptionLanguage (see detectLanguage) only helps when the other clues disagree or are missing.
-  function classifyVideo({ title, translated, originalAudio, autoCaptions, descriptionLanguage }) {
+  function classifyVideo({ title, translated, detected, originalAudio, autoCaptions, descriptionLanguage }) {
     const spoken = classifySpoken({ originalAudio, autoCaptions });
-    const written = classifyTitle(title, translated);
+    const written = classifyTitle(title, translated, detected);
     // An original audio track, or captions in another language, are always trusted.
     if (originalAudio || spoken.verdict === 'other') return { ...spoken, source: 'audio' };
 
@@ -256,23 +284,35 @@
     const saysEnglish = spoken.verdict === 'english';
     const despite = saysEnglish ? `, despite ${spoken.reason}` : '';
     const foreign = descriptionLanguage && descriptionLanguage !== 'en' ? descriptionLanguage : null;
-    const description = foreign && `${LANGUAGE_NAMES[foreign] || foreign} description`;
+    const description = foreign && `${nameOf(foreign)} description`;
+    const fromTitle = (verdict, reason, language) => ({ ...answer(verdict, reason + despite, language), source: 'title' });
 
-    if (written.verdict === 'other') return { ...written, reason: written.reason + despite, source: 'title' };
-    if (written.verdict === 'english') return saysEnglish ? { ...spoken, source: 'audio' } : { ...written, source: 'title' };
-    if (foreign && written.leaning === foreign) {
-      return { ...answer('other', `${written.reason}, ${description}${despite}`, foreign), source: 'title' };
+    if (written.verdict === 'other') {
+      // The detector alone is not enough to contradict YouTube.
+      if (saysEnglish && written.weak && !foreign) {
+        return descriptionLanguage === 'en' ? { ...spoken, source: 'audio' } : fromTitle('uncertain', written.reason);
+      }
+      return fromTitle('other', written.reason, written.language);
     }
-    if (!saysEnglish) return { ...written, source: 'title' };
+    if (written.verdict === 'english') {
+      return saysEnglish ? { ...spoken, source: 'audio' } : fromTitle('english', written.reason, 'en');
+    }
+    if (foreign) {
+      const sameLanguage = [written.leaning, detected && detected.language].includes(foreign);
+      if (sameLanguage || (!saysEnglish && !written.hasEnglish)) {
+        return fromTitle('other', `${written.reason}, ${description}`, foreign);
+      }
+    }
+    if (!saysEnglish) return fromTitle('uncertain', written.reason);
     if (foreign || (written.leaning && descriptionLanguage !== 'en')) {
-      return { ...answer('uncertain', `${description || written.reason}${despite}`), source: 'title' };
+      return fromTitle('uncertain', description || written.reason);
     }
     return { ...spoken, source: 'audio' };
   }
 
   // Playlist, mix or podcast: judged by its first video, then by its own title.
-  function classifyCollection(title, firstVideo) {
-    const written = classifyTitle(String(title || '').replace(/^Mix\s*[-–:]\s*/i, ''));
+  function classifyCollection(title, firstVideo, detected = null) {
+    const written = classifyTitle(String(title || '').replace(/^Mix\s*[-–:]\s*/i, ''), false, detected);
     const { verdict, source } = firstVideo;
     const reason = `first video: ${firstVideo.reason}`;
     if (verdict === 'other') return { verdict, source, reason };

@@ -147,3 +147,54 @@ const DESCRIPTION_CASES = [
   ['Instagram: @someone\n#vlog', null],
   ['', null]
 ];
+
+// Any language: [title, what the browser's detector really answered in Edge, accepted answers].
+const DETECTED_CASES = [
+  ["Une perf à 28 à aller chercher !", { language: 'fr', reliable: false }, ['other']],
+  ["Jouer à GTA 6 rendrait violent ?", { language: 'fr', reliable: false }, ['other']],
+  ["Cómo preparar una cena rápida para toda la familia", { language: 'es', reliable: true }, ['other']],
+  ["Como fazer pão caseiro sem complicação", { language: 'pt', reliable: false }, ['other']],
+  ["So baust du dein eigenes Regal aus Holz", { language: 'de', reliable: false }, ['other']],
+  ["Come preparare la pasta fresca in casa", { language: 'it', reliable: false }, ['other']],
+  ["Zo maak je zelf een houten tafel", { language: 'nl', reliable: false }, ['other']],
+  ["Jak zrobić domowy chleb bez drożdży", { language: 'pl', reliable: false }, ['other']],
+  ["Evde kolay ekmek nasıl yapılır", { language: 'tr', reliable: false }, ['other']],
+  ["Cara membuat nasi goreng yang enak", { language: 'id', reliable: false }, ['other']],
+  ["Så bygger du en egen koja i skogen", { language: 'no', reliable: false }, ['other']],
+  ["Cum să faci pâine de casă rapid", { language: 'ro', reliable: false }, ['other']],
+  ["Cách nấu phở bò ngon tại nhà", { language: 'vi', reliable: false }, ['other']],
+  ["Jak upéct domácí chléb krok za krokem", { language: 'cs', reliable: false }, ['other']],
+  ["Hogyan süssünk otthon finom kenyeret", { language: 'hu', reliable: false }, ['other']],
+  ["Näin leivot helpon ruisleivän kotona", { language: 'fi', reliable: false }, ['other']],
+  ["Sådan bager du nemt rugbrød derhjemme", { language: 'da', reliable: false }, ['other']],
+  ["Slik baker du enkelt brød hjemme", { language: 'no', reliable: false }, ['other']],
+  ["Kako napraviti domaći kruh bez kvasca", { language: 'bs', reliable: false }, ['other']],
+  ["Paano magluto ng masarap na adobo sa bahay", { language: 'fil', reliable: false }, ['other']],
+  ["Jinsi ya kupika wali wa nazi nyumbani", { language: 'sw', reliable: false }, ['other']],
+  ["Com fer pa casolà sense complicacions", { language: 'ca', reliable: false }, ['other']],
+  ["Πώς να φτιάξετε σπιτικό ψωμί", { language: 'el', reliable: true }, ['other']],
+  ["Как испечь домашний хлеб", { language: 'ru', reliable: false }, ['other']],
+  ["घर पर रोटी कैसे बनाएं", { language: 'hi', reliable: true }, ['other']],
+  ["집에서 빵 만드는 방법", { language: 'ko', reliable: false }, ['other']],
+  ["Coach Kompany takes on Olise, Lucho & Musiala! 😳 | Two Touch Shootout Challenge", { language: 'en', reliable: true }, ['english']],
+  ["Why the World's Most Advanced Chips Depend on One Dutch Company", { language: 'en', reliable: true }, ['english']],
+  ["How to Learn So Fast People Assume You're Naturally Gifted", { language: 'en', reliable: true }, ['english']],
+  ["Tech News 2304 | Samsung, iPhone 18, OPPO Reno17, Open AI Marriage", { language: 'gl', reliable: false }, ['english', 'uncertain']],
+  ["Lazio End Trophy Drought! | INTER-LAZIO | HIGHLIGHTS", { language: 'es', reliable: false }, ['english', 'uncertain']],
+  ["Liverpool 2-1 Tottenham | Premier League Highlights", { language: 'fr', reliable: false }, ['english', 'uncertain']],
+  ["Luis Fonsi - Despacito ft. Daddy Yankee", { language: 'jv', reliable: false }, ['english', 'uncertain']],
+  ["Les Misérables - I Dreamed a Dream", { language: 'ca', reliable: false }, ['english', 'uncertain']],
+  ["La Casa de Papel Season 5 Ending Explained", { language: 'fr', reliable: false }, ['english', 'uncertain']],
+  ["Lin Gaoyuan vs Wen Ruibo | MS FINAL | 2026", null, ['english', 'uncertain']]
+];
+
+// Detector and spoken language together: [title, detected, automatic captions, description, answer].
+const DETECTED_VIDEO_CASES = [
+  ['Paano magluto ng masarap na adobo sa bahay', { language: 'fil', reliable: false }, [], null, 'other'],
+  ['Paano magluto ng masarap na adobo sa bahay', { language: 'fil', reliable: false }, ['en'], 'fil', 'other'],
+  ['Hogyan süssünk otthon finom kenyeret', { language: 'hu', reliable: false }, ['en'], null, 'uncertain'],
+  ['Hogyan süssünk otthon finom kenyeret', { language: 'hu', reliable: false }, ['hu'], null, 'other'],
+  ['Samsung Oppo Vivo Xiaomi 2304', { language: 'gl', reliable: true }, ['en'], 'en', 'english'],
+  ['Lin Gaoyuan vs Wen Ruibo', { language: 'fil', reliable: false }, [], 'zh', 'other'],
+  ['Lin Gaoyuan vs Wen Ruibo', { language: 'fil', reliable: false }, ['en'], 'en', 'english']
+];

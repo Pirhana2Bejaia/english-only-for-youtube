@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "English Only for YouTube",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Learn English with YouTube: only show videos spoken in English.",
   "minimum_chrome_version": "111",
   "permissions": ["storage"],

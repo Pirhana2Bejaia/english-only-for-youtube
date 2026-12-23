@@ -14,6 +14,7 @@
   const PARALLEL_REQUESTS = 8;      // videos checked at the same time
   const MAX_PER_MINUTE = 200;       // maximum requests per minute
   const MAX_WAIT_MS = 4000;         // longest wait before showing a list (usually < 1 s)
+  const DETECTOR_WAIT_MS = 1000;    // longest wait for the browser's language detector (usually a few ms)
   const POOR_LOAD = 4;              // fewer than 4 videos kept = a "poor" load
   const MAX_POOR_LOADS = 4;         // after 4 poor loads in a row, ask the user
   const MAX_ERRORS = 5;             // after about 5 errors...    
@@ -54,6 +55,9 @@
       applySettings(event.data.settings);
       if (settings.debug) console.info(`${TAG} ready, ${known.size} videos in memory`);
       settingsArrived();
+    } else if (type === 'detected') {
+      const resolve = detections.get(event.data.key);
+      if (resolve) resolve(event.data.results);
     } else if (type === 'settings') {
       applySettings(event.data.settings);
       console.info(`${TAG} ${settings.enabled ? 'on' : 'off'}${settings.debug ? ', debug mode' : ''}`);
@@ -70,6 +74,30 @@
   function remember(id, result) {
     known.set(id, result);
     send({ type: 'save', id, result });
+  }
+
+  // ---------- Browser's language detector (through bridge.js) ----------
+
+  const detections = new Map();       // questions waiting for an answer
+  const detectedTitles = new Map();   // playlist title -> answer
+  let lastDetection = 0;
+
+  // Without an answer (extension just updated, for example), we do without the detector.
+  function detectTexts(...texts) {
+    lastDetection += 1;
+    const key = lastDetection;
+    const answered = new Promise((resolve) => {
+      detections.set(key, resolve);
+      setTimeout(resolve, DETECTOR_WAIT_MS, []);
+      send({ type: 'detect', key, texts });
+    });
+    return answered.then((results) => { detections.delete(key); return Array.isArray(results) ? results : []; });
+  }
+
+  async function addDetection(info) {
+    const [title, description] = await detectTexts(info.title, info.description);
+    return { ...info, detected: title || null,
+      descriptionLanguage: Language.detectLanguage(info.description, description) };
   }
 
   // ---------- Asking for the language and title, within limits ----------
@@ -147,13 +175,13 @@
   function judge(info, video) {
     const isTranslated = video && video.shownTitle && info.title.trim() !== video.shownTitle.trim();
     const translated = Boolean(video && (video.dubbed || isTranslated));
-    const descriptionLanguage = info.descriptionLanguage || Language.detectLanguage(info.description);
-    const { verdict, reason, source } = Language.classifyVideo({ ...info, translated, descriptionLanguage });
-    return { verdict, reason, source, title: info.title, autoCaptions: info.autoCaptions || [], descriptionLanguage };
+    const { verdict, reason, source } = Language.classifyVideo({ ...info, translated });
+    return { verdict, reason, source, title: info.title, autoCaptions: info.autoCaptions || [],
+      detected: info.detected || null, descriptionLanguage: info.descriptionLanguage || null };
   }
 
   function judgeCollection(item, firstVideo) {
-    return { ...Language.classifyCollection(item.shownTitle, firstVideo),
+    return { ...Language.classifyCollection(item.shownTitle, firstVideo, detectedTitles.get(item.shownTitle)),
       title: item.shownTitle, fromCache: firstVideo.fromCache };
   }
 
@@ -162,25 +190,28 @@
   function recall(item) {
     if (item.isCollection) {
       const firstVideo = item.firstVideoId && recall({ id: item.firstVideoId });
-      return firstVideo ? judgeCollection(item, firstVideo) : null;
+      return firstVideo && detectedTitles.has(item.shownTitle) ? judgeCollection(item, firstVideo) : null;
     }
     const cached = known.get(item.id);
     if (!cached) return null;
     if (cached.source === 'audio' || !cached.title) return { ...cached, fromCache: true };
-    const { title, autoCaptions, descriptionLanguage } = cached;
-    return { ...cached, ...judge({ title, autoCaptions, descriptionLanguage }, item), fromCache: true };
+    const { title, autoCaptions, detected, descriptionLanguage } = cached;
+    return { ...cached, ...judge({ title, autoCaptions, detected, descriptionLanguage }, item), fromCache: true };
   }
 
   async function decide(item) {
     const cached = recall(item);
     if (cached) return cached;
     if (item.isCollection) {
+      const [detected] = await detectTexts(item.shownTitle);
+      detectedTitles.set(item.shownTitle, detected || null);
       const firstVideo = item.firstVideoId ? await decide({ id: item.firstVideoId })
         : { verdict: 'uncertain', source: 'none', reason: 'unknown' };
       return judgeCollection(item, firstVideo);
     }
 
-    const info = await askDetails(item.id);
+    const answered = await askDetails(item.id);
+    const info = answered.title ? await addDetection(answered) : answered;
     // The video may have been played while we waited: that result is just as good.
     const meanwhile = recall(item);
     if (meanwhile) return meanwhile;
@@ -270,11 +301,12 @@
     return actions;
   }
 
-  function handlePlayer(info) {
-    const previous = known.get(info.id);
-    const isCurrent = info.id === YouTube.currentVideoId();
+  async function handlePlayer(details) {
+    const isCurrent = details.id === YouTube.currentVideoId();
     // Neither the open video nor one already seen in a list: probably an ad.
-    if (!isCurrent && !previous) return;
+    if (!isCurrent && !known.has(details.id)) return;
+    const info = await addDetection(details);
+    const previous = known.get(info.id);
 
     const result = judge(info, null);
     // YouTube may send the same video several times: handle it only once.
@@ -295,7 +327,7 @@
     isActive: () => (settings ? settings.enabled : null),
     knownActions,
     plan,
-    onPlayer: (info) => ready.then(() => { if (settings.enabled) handlePlayer(info); })
+    onPlayer: (info) => ready.then(() => (settings.enabled ? handlePlayer(info) : null))
       .catch((error) => reportError('player', error)),
     onNavigate: resetLimit,
     onError: reportError

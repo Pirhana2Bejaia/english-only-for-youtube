@@ -11,7 +11,8 @@
   // Without a spoken language, ask again after 3 days: YouTube sometimes adds captions later.
   const TITLE_LIFETIME = 3 * 24 * 3600 * 1000;
   // Increase this number when the detection rules change: older results are then checked again.
-  const RULES = 2;
+  const RULES = 3;
+  const LANGUAGE_CODE = /^[a-z]{2,3}(-[A-Za-z0-9]+)*$/;   // en, fil, zh-Latn...
   const VERDICTS = ['english', 'other', 'uncertain'];
 
   let pending = {};
@@ -63,7 +64,8 @@
       reason: String(result.reason || '').slice(0, 200),
       title: result.title ? String(result.title).slice(0, 200) : null,
       autoCaptions: (Array.isArray(result.autoCaptions) ? result.autoCaptions : []).slice(0, 30).map(String),
-      descriptionLanguage: /^[a-z]{2}$/.test(result.descriptionLanguage || '') ? result.descriptionLanguage : null,
+      detected: cleanDetected(result.detected),
+      descriptionLanguage: LANGUAGE_CODE.test(result.descriptionLanguage || '') ? result.descriptionLanguage : null,
       complete: true,
       rules: RULES,
       time: Date.now()
@@ -75,9 +77,31 @@
     }, 1000);
   }
 
+  // The browser's built-in language detector: offline, no permission needed, ~100 languages.
+  // Only this file can reach it, so main.js sends us the texts.
+  async function detect(text) {
+    try {
+      const { isReliable, languages } = await chrome.i18n.detectLanguage(String(text || '').slice(0, 600));
+      return languages.length ? { language: languages[0].language, reliable: isReliable } : null;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  async function answerDetect({ key, texts }) {
+    if (!Array.isArray(texts)) return;
+    send({ type: 'detected', key, results: await Promise.all(texts.slice(0, 2).map(detect)) });
+  }
+
+  function cleanDetected(detected) {
+    if (!detected || !LANGUAGE_CODE.test(detected.language || '')) return null;
+    return { language: detected.language, reliable: Boolean(detected.reliable) };
+  }
+
   window.addEventListener('message', (event) => {
     if (event.source !== window || !event.data || event.data.eoy !== 'to-bridge') return;
     if (event.data.type === 'hello') start();
+    if (event.data.type === 'detect') answerDetect(event.data);
     if (event.data.type === 'save') save(event.data.id, event.data.result);
   });
 
