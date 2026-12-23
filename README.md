@@ -11,7 +11,9 @@ English, without changing the order chosen by your own recommendations. Tested i
 ## What it does
 
 - **Not in English:** the video is removed before it is displayed.
-- **Language unknown:** the video stays, with an "Unverified" badge.
+- **Language unknown:** the video is hidden too, so that only videos identified as English are shown.
+  This also hides some English videos. To see them all, with an "Unverified" badge, turn off
+  **Hide unverified videos** in the extension's panel.
 - **Playlists, mixes and podcasts:** judged by the language of their first video, then by their title.
 - **Shorts:** hidden, together with the Shorts button. To see them again, turn off **Hide Shorts**
   in the extension's panel.
@@ -37,7 +39,7 @@ After changing the code, click **Reload** under the extension, then reload YouTu
    word lists for 12 common languages.
 3. **Description**, as a tie-breaker: YouTube sometimes announces English captions for a video
    spoken in another language. If the title and description disagree with them, they win.
-4. Still not sure: the video is kept, with the "Unverified" badge.
+4. Still not sure: the video is "unverified" (hidden, or shown with a badge, depending on the option).
 
 To see the reason for each decision, turn on **Debug mode** in the panel, then open the
 browser console (**F12**).
@@ -51,12 +53,16 @@ the extension only asks for the title (oEmbed).
 
 ## Known limits
 
+- No filter is 100% reliable: a video with an English title can be spoken in another language when
+  YouTube does not give the spoken language.
 - The spoken language comes from an internal, undocumented YouTube address, which may change.
   The extension then falls back on the title, which is less reliable.
 - After many requests, YouTube may refuse language checks for a while. The extension does not
-  insist: it only uses titles for 30 minutes, so more videos get the "Unverified" badge.
+  insist: it only uses titles for 30 minutes, so more videos are unverified, including English ones.
+- If no check works at all (network problem, for example), every video is unverified, so lists are
+  empty. Turn off **Hide unverified videos** or the extension itself.
 - YouTube sometimes gets the language wrong, especially for music and videos without speech.
-- A list is displayed after 4 seconds at most: a video not checked by then gets the badge.
+- A list is displayed after 4 seconds at most: a video not checked by then is unverified.
 - Inside the player (full screen, end of a video), only suggestions that are already checked
   are shown, so that wall may have fewer videos, or none.
 - A playlist can mix several languages: only its first video is checked.

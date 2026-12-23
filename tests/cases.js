@@ -185,6 +185,9 @@ const DETECTED_CASES = [
   ["Luis Fonsi - Despacito ft. Daddy Yankee", { language: 'jv', reliable: false }, ['english', 'uncertain']],
   ["Les Misérables - I Dreamed a Dream", { language: 'ca', reliable: false }, ['english', 'uncertain']],
   ["La Casa de Papel Season 5 Ending Explained", { language: 'fr', reliable: false }, ['english', 'uncertain']],
+  ["100 Oddly Satisfying Gaming Moments", { language: 'en', reliable: false }, ['english']],
+  ["10 Minutes of Mbappé at His Absolute PEAK 👑", { language: 'en', reliable: false }, ['english']],
+  ["MIKA - Popular Song ft. Ariana Grande", { language: 'en', reliable: false }, ['uncertain']],
   ["Lin Gaoyuan vs Wen Ruibo | MS FINAL | 2026", null, ['english', 'uncertain']]
 ];
 

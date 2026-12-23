@@ -227,7 +227,8 @@
   }
 
   function toAction(result) {
-    return { other: 'remove', uncertain: 'badge', english: 'keep' }[result.verdict];
+    if (result.verdict === 'uncertain') return settings.hideUnverified ? 'remove' : 'badge';
+    return result.verdict === 'english' ? 'keep' : 'remove';
   }
 
   function knownActions(videos) {
@@ -269,7 +270,7 @@
   function report(surface, videos, results, duration) {
     const count = (verdict) => results.filter((result) => result.verdict === verdict).length;
     console.info(`${TAG} ${surface}: ${videos.length} videos → ${count('english')} kept, ` +
-      `${count('uncertain')} with badge, ${count('other')} removed (${duration} ms)`);
+      `${count('uncertain')} unverified (${settings.hideUnverified ? 'hidden' : 'with badge'}), ${count('other')} removed (${duration} ms)`);
     if (!settings.debug) return;
     const labels = { remove: 'removed', badge: 'kept + badge', keep: 'kept' };
     console.table(videos.map((video, index) => {
@@ -278,7 +279,7 @@
         'original title': result.title || '?',
         'shown title': result.title === video.shownTitle ? '(same)' : video.shownTitle,
         language: LABELS[result.verdict],
-        action: labels[toAction(result)],
+        action: result.verdict === 'uncertain' && settings.hideUnverified ? 'hidden (unverified)' : labels[toAction(result)],
         why: result.reason,
         evidence: result.source + (result.fromCache ? ' (memory)' : ''),
         id: video.id

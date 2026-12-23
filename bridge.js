@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  const DEFAULTS = { enabled: true, hideShorts: true, debug: false };
+  const DEFAULTS = { enabled: true, hideUnverified: true, hideShorts: true, debug: false };
   const MAX_VIDEOS = 3000;                       // maximum size of the memory
   // Without a spoken language, ask again after 3 days: YouTube sometimes adds captions later.
   const TITLE_LIFETIME = 3 * 24 * 3600 * 1000;

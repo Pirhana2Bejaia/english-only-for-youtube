@@ -1,14 +1,16 @@
 // popup.js — The small panel that opens when you click the icon.
 
-const DEFAULTS = { enabled: true, hideShorts: true, debug: false };
+const DEFAULTS = { enabled: true, hideUnverified: true, hideShorts: true, debug: false };
 const switches = Object.keys(DEFAULTS).map((name) => document.getElementById(name));
-const [enabled, hideShorts] = switches;
+const [enabled, hideUnverified, hideShorts] = switches;
 const state = document.getElementById('state');
 const message = document.getElementById('message');
 
 function showState() {
   state.textContent = enabled.checked ? 'On' : 'Off';
-  hideShorts.disabled = !enabled.checked;   // when the extension is off, YouTube is untouched
+  // When the extension is off, YouTube is untouched.
+  hideShorts.disabled = !enabled.checked;
+  hideUnverified.disabled = !enabled.checked;
 }
 
 async function load() {

@@ -232,7 +232,8 @@
     if (english >= (translated ? 1 : 1.8) && english >= other * 2.5) {
       return decide('english', `English title${translated ? ' translated by YouTube' : ''} (${details})`, 'en');
     }
-    if (detected && detected.reliable && isEnglishCode(detected.language) && !leaning) {
+    const confirmed = english >= 0.5 && english >= other;   // our word lists agree
+    if (detected && isEnglishCode(detected.language) && (confirmed || (detected.reliable && !leaning))) {
       return decide('english', `English title according to the browser (${details})`, 'en');
     }
     return decide('uncertain', `ambiguous title (${details})`);
