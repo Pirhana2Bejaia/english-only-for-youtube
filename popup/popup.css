@@ -12,6 +12,7 @@ body {
   font: 14px/1.4 system-ui, sans-serif; color: var(--text); background: var(--back);
 }
 h1 { margin: 0 0 8px; font-size: 16px; }
+h1 img { margin-right: 8px; vertical-align: middle; }
 h1 span { font-weight: 400; color: var(--muted); }
 .row {
   display: flex; align-items: center; justify-content: space-between; gap: 16px;

@@ -15,6 +15,7 @@ h1 span { font-weight: 400; color: var(--muted); }
 h2 { margin: 0 0 6px; font-size: 19px; line-height: 1.3; }
 p { margin: 0 0 10px; }
 header p { font-size: 18px; }
+header img { display: block; margin: 0 0 12px -2px; }
 
 ol { list-style: none; margin: 36px 0 0; padding: 0; counter-reset: step; }
 ol > li { position: relative; padding: 26px 0 26px 56px; border-top: 1px solid var(--line); counter-increment: step; }

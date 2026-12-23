@@ -1,3 +1,5 @@
+<img src="icons/logo-128.png" alt="" width="96">
+
 # English Only for YouTube
 
 A Chrome extension (Manifest V3) for learning English: YouTube only shows videos spoken in
@@ -114,6 +116,7 @@ The extension only runs on `www.youtube.com`.
 | `main.js` | Decides for each video and limits loading |
 | `ui.js` | The small messages at the bottom of the page |
 | `bridge.js` | Settings and memory |
+| `icons/` | The logo in several sizes |
 | `popup/` | The panel behind the icon |
 | `welcome/` | The start page |
 | `background.js` | Opens the start page after the installation |

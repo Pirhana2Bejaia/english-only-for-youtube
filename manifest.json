@@ -1,12 +1,14 @@
 {
   "manifest_version": 3,
   "name": "English Only for YouTube",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Learn English with YouTube: only show videos spoken in English.",
   "minimum_chrome_version": "111",
+  "icons": { "16": "icons/logo-16.png", "32": "icons/logo-32.png", "48": "icons/logo-48.png", "128": "icons/logo-128.png" },
   "permissions": ["storage"],
   "action": {
     "default_title": "English Only for YouTube",
+    "default_icon": { "16": "icons/logo-16.png", "32": "icons/logo-32.png", "48": "icons/logo-48.png", "128": "icons/logo-128.png" },
     "default_popup": "popup/popup.html"
   },
   "background": { "service_worker": "background.js" },
