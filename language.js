@@ -28,7 +28,7 @@
       comment dans sur sous avec sans pour par plus moins très pas ne n'est n'a jamais toujours tout
       tous toute toutes mais ou donc car si au aux en y a ont fait faire fais va vais peut peux
       j'étais d'un d'une qu'il qu'on qu'est-ce l'on aussi encore après avant entre chez vers
-      meilleur meilleure meilleurs pire monde vie jour jours ans heures temps homme femme gens
+      meilleur meilleure meilleurs pire monde vie jour jours ans heures minutes temps homme femme gens
       nouveau nouvelle grand petit vraiment enfin voici voilà contre personne rien`,
     es: `el la los las un una unos unas de del y es son era fue ser este esta estos estas esto eso yo tú él ella
       nosotros mi mis tu tus su sus que qué quien quién cuando cuándo donde dónde por porque cómo como
@@ -85,7 +85,7 @@
     bon bonne bonnes prof extrait recette recettes facile rapide humour parisien parisiens parisienne joueur joueurs
     dernier derniers dernière dernières première histoire français française françaises vidéo vidéos
     épisode veux veut dois doit devient deviens joue jouer jouent mange manger cuisine maison monter gagne gagner
-    réagit réagis réaction raconte explique expliqué secret secrets débat enquête reportage émission santé argent
+    réagit réagis réaction raconte explique expliqué expliquée expliqués expliquées intégrale gratuit gratuite payant choisir secret secrets débat enquête reportage émission santé argent
     apprendre comprendre meurtre guerre école travail nuit semaine mois année années petite petits grande
     vulgarisation scientifique bêtisier astuces remplacé téléphone personnes répondent pires cours voyage japon chine espagne commencer
     seule seul moi parfait nourriture inconnu inconnus essaie essaient rediffusion partie horreur
@@ -151,6 +151,7 @@
   // Analyses an ORIGINAL title (not one translated by YouTube).
   // translated = true if YouTube shows another version of the title: the original is then
   // probably not in the interface language, so slightly less evidence is required.
+  // leaning = the other language that scores higher than English, even if it is not enough to decide.
   function classifyTitle(title, translated = false) {
     const text = cleanTitle(title);
     const letters = text.match(/\p{L}/gu) || [];
@@ -196,17 +197,21 @@
     const details = `English ${english.toFixed(1)} / ` +
       `${otherLang ? LANGUAGE_NAMES[otherLang] : 'other'} ${other.toFixed(1)}`;
 
+    const leaning = other > english && hits[otherLang] ? otherLang : null;
+    const decide = (verdict, reason, language) =>
+      ({ ...answer(verdict, reason, language), leaning, words: words.length });
+
     // 3. Decision. It takes enough evidence AND a clear gap. Removing a video also takes
     // two real words: "Mbappé Dembélé Highlights" has accents, but is not necessarily French.
     if (other >= 1.4 && other >= english * 2 && hits[otherLang] >= 2) {
-      return answer('other', `${LANGUAGE_NAMES[otherLang]} title (${details})`, otherLang);
+      return decide('other', `${LANGUAGE_NAMES[otherLang]} title (${details})`, otherLang);
     }
-    if (OTHER_LANGUAGE_NOTICE.test(text)) return answer('uncertain', 'the title announces another language');
-    if (words.length < 4) return answer('uncertain', `title too short (${details})`);
+    if (OTHER_LANGUAGE_NOTICE.test(text)) return decide('uncertain', 'the title announces another language');
+    if (words.length < 4) return decide('uncertain', `title too short (${details})`);
     if (english >= (translated ? 1 : 1.8) && english >= other * 2.5) {
-      return answer('english', `English title${translated ? ' translated by YouTube' : ''} (${details})`, 'en');
+      return decide('english', `English title${translated ? ' translated by YouTube' : ''} (${details})`, 'en');
     }
-    return answer('uncertain', `ambiguous title (${details})`);
+    return decide('uncertain', `ambiguous title (${details})`);
   }
 
   function isEnglishCode(code) {
@@ -231,19 +236,54 @@
     return answer(english ? 'english' : 'other', reason, captions[0]);
   }
 
-  // Final decision: the spoken language first, then the original title.
-  // source = 'audio' or 'title': what the decision is based on.
-  function classifyVideo({ title, translated, originalAudio, autoCaptions }) {
-    const spoken = classifySpoken({ originalAudio, autoCaptions });
-    const written = classifyTitle(title, translated);
-    // A recipe without speech may have "en" captions: a clearly French title is then
-    // more reliable. An English original track, however, is always respected.
-    if (!originalAudio && spoken.verdict === 'english' && written.verdict === 'other') {
-      return { ...written, reason: `${written.reason}, despite ${spoken.reason}`, source: 'title' };
-    }
-    if (spoken.verdict !== 'uncertain') return { ...spoken, source: 'audio' };
-    return { ...written, source: 'title' };
+  // Language of a longer text, such as a description: 'en', 'fr'... or null if it is not clear.
+  function detectLanguage(text) {
+    const { verdict, language, words } = classifyTitle(String(text || '').slice(0, 600));
+    return verdict !== 'uncertain' && words >= 6 ? language : null;
   }
 
-  globalThis.EOY_Language = { classifyTitle, classifySpoken, classifyVideo };
+  // Final decision: the spoken language first, then the original title.
+  // source = 'audio' or 'title': what the decision is based on.
+  // descriptionLanguage (see detectLanguage) only helps when the other clues disagree or are missing.
+  function classifyVideo({ title, translated, originalAudio, autoCaptions, descriptionLanguage }) {
+    const spoken = classifySpoken({ originalAudio, autoCaptions });
+    const written = classifyTitle(title, translated);
+    // An original audio track, or captions in another language, are always trusted.
+    if (originalAudio || spoken.verdict === 'other') return { ...spoken, source: 'audio' };
+
+    // YouTube sometimes announces "en" captions for a French video, or for a recipe without speech.
+    // So English captions are only trusted if the title and the description do not contradict them.
+    const saysEnglish = spoken.verdict === 'english';
+    const despite = saysEnglish ? `, despite ${spoken.reason}` : '';
+    const foreign = descriptionLanguage && descriptionLanguage !== 'en' ? descriptionLanguage : null;
+    const description = foreign && `${LANGUAGE_NAMES[foreign] || foreign} description`;
+
+    if (written.verdict === 'other') return { ...written, reason: written.reason + despite, source: 'title' };
+    if (written.verdict === 'english') return saysEnglish ? { ...spoken, source: 'audio' } : { ...written, source: 'title' };
+    if (foreign && written.leaning === foreign) {
+      return { ...answer('other', `${written.reason}, ${description}${despite}`, foreign), source: 'title' };
+    }
+    if (!saysEnglish) return { ...written, source: 'title' };
+    if (foreign || (written.leaning && descriptionLanguage !== 'en')) {
+      return { ...answer('uncertain', `${description || written.reason}${despite}`), source: 'title' };
+    }
+    return { ...spoken, source: 'audio' };
+  }
+
+  // Playlist, mix or podcast: judged by its first video, then by its own title.
+  function classifyCollection(title, firstVideo) {
+    const written = classifyTitle(String(title || '').replace(/^Mix\s*[-–:]\s*/i, ''));
+    const { verdict, source } = firstVideo;
+    const reason = `first video: ${firstVideo.reason}`;
+    if (verdict === 'other') return { verdict, source, reason };
+    if (written.verdict === 'other') {
+      return { verdict: verdict === 'english' ? 'uncertain' : 'other', source: 'title', reason: `playlist: ${written.reason}` };
+    }
+    if (verdict === 'uncertain' && written.verdict === 'english') {
+      return { verdict: 'english', source: 'title', reason: `playlist: ${written.reason}` };
+    }
+    return { verdict, source, reason };
+  }
+
+  globalThis.EOY_Language = { classifyTitle, classifySpoken, classifyVideo, classifyCollection, detectLanguage };
 })();

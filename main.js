@@ -145,27 +145,44 @@
   // ---------- Decision ----------
 
   function judge(info, video) {
-    const translated = Boolean(video && (video.dubbed || info.title !== video.shownTitle));
-    const { verdict, reason, source } = Language.classifyVideo({ ...info, translated });
-    return { verdict, reason, source, title: info.title };
+    const isTranslated = video && video.shownTitle && info.title.trim() !== video.shownTitle.trim();
+    const translated = Boolean(video && (video.dubbed || isTranslated));
+    const descriptionLanguage = info.descriptionLanguage || Language.detectLanguage(info.description);
+    const { verdict, reason, source } = Language.classifyVideo({ ...info, translated, descriptionLanguage });
+    return { verdict, reason, source, title: info.title, autoCaptions: info.autoCaptions || [], descriptionLanguage };
+  }
+
+  function judgeCollection(item, firstVideo) {
+    return { ...Language.classifyCollection(item.shownTitle, firstVideo),
+      title: item.shownTitle, fromCache: firstVideo.fromCache };
   }
 
   // An "audio" result is final. A "title" result is computed again every time:
   // when language.js improves, the memory benefits too.
-  function recall(video) {
-    const cached = known.get(video.id);
+  function recall(item) {
+    if (item.isCollection) {
+      const firstVideo = item.firstVideoId && recall({ id: item.firstVideoId });
+      return firstVideo ? judgeCollection(item, firstVideo) : null;
+    }
+    const cached = known.get(item.id);
     if (!cached) return null;
     if (cached.source === 'audio' || !cached.title) return { ...cached, fromCache: true };
-    return { ...cached, ...judge({ title: cached.title, autoCaptions: cached.autoCaptions }, video), fromCache: true };
+    const { title, autoCaptions, descriptionLanguage } = cached;
+    return { ...cached, ...judge({ title, autoCaptions, descriptionLanguage }, item), fromCache: true };
   }
 
-  async function decide(video) {
-    const cached = recall(video);
+  async function decide(item) {
+    const cached = recall(item);
     if (cached) return cached;
+    if (item.isCollection) {
+      const firstVideo = item.firstVideoId ? await decide({ id: item.firstVideoId })
+        : { verdict: 'uncertain', source: 'none', reason: 'unknown' };
+      return judgeCollection(item, firstVideo);
+    }
 
-    const info = await askDetails(video.id);
+    const info = await askDetails(item.id);
     // The video may have been played while we waited: that result is just as good.
-    const meanwhile = recall(video);
+    const meanwhile = recall(item);
     if (meanwhile) return meanwhile;
 
     if (!info.title) {
@@ -173,8 +190,8 @@
         : info.skipped ? 'request limit reached' : 'no answer';
       return { verdict: 'uncertain', source: 'none', reason: `language and title unavailable (${why})`, title: null };
     }
-    const result = judge(info, video);
-    remember(video.id, { ...result, autoCaptions: info.autoCaptions || [], complete: Boolean(info.complete) });
+    const result = judge(info, item);
+    remember(item.id, { ...result, complete: Boolean(info.complete) });
     return result;
   }
 
@@ -265,7 +282,7 @@
     lastPlayed = { id: info.id, reason: result.reason };
     // Without a spoken language, keep what we already knew.
     if (result.source === 'audio' || !previous) {
-      remember(info.id, { ...result, autoCaptions: info.autoCaptions, complete: true });
+      remember(info.id, { ...result, complete: true });
     }
 
     console.info(`${TAG} ${isCurrent ? 'playing' : 'preview'}: "${info.title || info.id}" → ${LABELS[result.verdict]} (${result.reason})`);

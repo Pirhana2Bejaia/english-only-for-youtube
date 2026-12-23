@@ -52,6 +52,22 @@
     return JSON.stringify([value.badges, metadata && metadata.metadata]).includes('PERSON_RADAR');
   }
 
+  // Playlists, mixes and podcasts: we also read their first video, to know their language.
+  const COLLECTIONS = /^LOCKUP_CONTENT_TYPE_(PLAYLIST|PODCAST|ALBUM|RADIO|MIX)$/;
+
+  function findFirstVideoId(value) {
+    const tap = value.rendererContext && value.rendererContext.commandContext;
+    for (const place of [tap, value.itemPlayback, value.metadata]) {
+      let id = null;
+      walk({ place }, (key, node) => {
+        if (!id && key === 'watchEndpoint' && node.videoId) id = node.videoId;
+        return !id;
+      });
+      if (id) return id;
+    }
+    return null;
+  }
+
   function readListItem(key, value) {
     if (OLD_ITEMS.has(key) && value.videoId) {
       return { id: value.videoId, shownTitle: readText(value.title), dubbed: isDubbed(value) };
@@ -60,11 +76,16 @@
       const metadata = value.metadata && value.metadata.lockupMetadataViewModel;
       return { id: value.contentId, shownTitle: readText(metadata && metadata.title), dubbed: isDubbed(value) };
     }
+    if (key === 'lockupViewModel' && value.contentId && COLLECTIONS.test(value.contentType)) {
+      const metadata = value.metadata && value.metadata.lockupMetadataViewModel;
+      return { id: value.contentId, shownTitle: readText(metadata && metadata.title), dubbed: false,
+        isCollection: true, firstVideoId: findFirstVideoId(value) };
+    }
     return null;
   }
 
   // Returns the videos of an answer, without duplicates and in YouTube's order.
-  // Shorts, playlists, mixes and ads use other formats: they are ignored here.
+  // Shorts and ads use other formats: they are ignored here.
   function readVideos(data) {
     const videos = new Map();
     walk(data, (key, value) => {
@@ -250,6 +271,7 @@
     return {
       id: details.videoId,
       title: details.title || '',
+      description: String(details.shortDescription || '').slice(0, 600),
       originalAudio,
       playingAudio,
       autoCaptions: automatic.map((track) => track.languageCode)
@@ -539,7 +561,7 @@
   // they are not tied to the user's account and do not change the watch history.
 
   // Only ask for the fields we need: ~3 KB per video instead of ~250 KB.
-  const FIELDS = 'playabilityStatus(status,reason),videoDetails(videoId,title),' +
+  const FIELDS = 'playabilityStatus(status,reason),videoDetails(videoId,title,shortDescription),' +
     'captions(playerCaptionsTracklistRenderer(captionTracks(languageCode,kind))),' +
     'streamingData(adaptiveFormats(audioTrack,xtags))';
 

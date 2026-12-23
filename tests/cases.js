@@ -60,6 +60,8 @@ const TITLE_CASES = {
     ['40 INCONNUS essaient de nous impressionner (ft Seb Sofyan)', ['other']],
     ['Quel iPhone acheter en 2027 ?', ['other']],
     ['ANYME VS GMK 😱😡!! IL CONDUIT MA M5 de 800 CHEVAUX 😱😱', ['other']],
+    ['Claude Opus 5.6 / Sonnet 5.6 expliqués en 6 minutes (sans hype) ', ['other']],
+    ['Mister V : Compilation Best Vines Française !', ['other', 'uncertain']],
     ['Return My Serve, Win £100 [London]', ['english', 'uncertain']],
     ['BEST OF 2026', ['uncertain']],
     ['Xu Xin at 17', ['uncertain']],
@@ -108,7 +110,7 @@ const SPOKEN_CASES = [
   [{ originalAudio: null, autoCaptions: [] }, 'uncertain']
 ];
 
-// Final decision: [title, original track, automatic captions, answer, expected evidence].
+// Final decision: [title, original track, automatic captions, answer, expected evidence, description].
 const VIDEO_CASES = [
   ['BEST OF 2026', null, ['fr'], 'other', 'audio'],
   ['Highlights', null, ['en'], 'english', 'audio'],
@@ -117,5 +119,31 @@ const VIDEO_CASES = [
   ["Le Défilé L'Oréal Paris 2026 - Paris Fashion Week", 'en-US', ['fr-FR', 'en'], 'english', 'audio'],
   ['Quel iPhone acheter en 2027 ?', null, [], 'other', 'title'],
   ['How to learn a language in 3 months', null, [], 'english', 'title'],
-  ['Xu Xin at 17', null, [], 'uncertain', 'title']
+  ['Xu Xin at 17', null, [], 'uncertain', 'title'],
+  // YouTube announces English captions, but the title or the description says otherwise.
+  ['Claude Opus 5.6 / Sonnet 5.6 expliqués en 6 minutes (sans hype)', null, ['en'], 'other', 'title', 'fr'],
+  ['Mister V : Compilation Best Vines Française !', null, ['en'], 'other', 'title', 'fr'],
+  ['Mister V : Compilation Best Vines Française !', null, [], 'other', 'title', 'fr'],
+  ['BEST OF 2026', null, ['en'], 'uncertain', 'title', 'fr'],
+  ['BEST OF 2026', null, ['en'], 'english', 'audio', 'en'],
+  ['How to learn a language in 3 months', null, ['en'], 'english', 'audio', 'fr'],
+  ['BEST OF 2026', 'en-US', [], 'english', 'audio', 'fr']
+];
+
+// Playlists, mixes and podcasts: [title, answer for the first video, expected answer].
+const COLLECTION_CASES = [
+  ["L'Intégrale des OLD THREAD !", 'other', 'other'],
+  ['Cuisiner des plats rapides et faciles (spécial étudiant)', 'uncertain', 'other'],
+  ['Mix - Misery', 'uncertain', 'uncertain'],
+  ['Mix - Misery', 'english', 'english'],
+  ['Mix - Misery', 'other', 'other'],
+  ['Pixar Theme Songs From Every Film', 'english', 'english'],
+  ['The best of the 90s: every song you need to know', 'uncertain', 'english']
+];
+
+const DESCRIPTION_CASES = [
+  ['Pour aller plus loin dans l’IA, chaque semaine :\nhttps://example.com\n\nEn plein mouvement, une entreprise sort un nouveau modèle gratuit avec des limites doublées.', 'fr'],
+  ['In this video, I explain how the new model works and what you can do with it for free.', 'en'],
+  ['Instagram: @someone\n#vlog', null],
+  ['', null]
 ];

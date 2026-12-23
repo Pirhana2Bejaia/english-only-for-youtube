@@ -1,6 +1,6 @@
 // Runs every test and shows the result in the page.
 
-const { classifyTitle, classifySpoken, classifyVideo } = EOY_Language;
+const { classifyTitle, classifySpoken, classifyVideo, classifyCollection, detectLanguage } = EOY_Language;
 const { readVideos, readPlayer, findSurface, applyActions, createSplitter, hideShorts, isRefusal } = EOY_YouTube;
 let passed = 0;
 let failed = 0;
@@ -36,10 +36,20 @@ section('Spoken language', SPOKEN_CASES.map(([input, expected]) => {
   return [verdict === expected, JSON.stringify(input), verdict, reason];
 }));
 
-section('Final decision (audio + title)', VIDEO_CASES.map(([title, originalAudio, autoCaptions, verdict, source]) => {
-  const result = classifyVideo({ title, translated: false, originalAudio, autoCaptions });
+section('Final decision (audio + title)', VIDEO_CASES.map(([title, originalAudio, autoCaptions, verdict, source, descriptionLanguage]) => {
+  const result = classifyVideo({ title, translated: false, originalAudio, autoCaptions, descriptionLanguage });
   return [result.verdict === verdict && result.source === source,
-    `${title} [${originalAudio || '-'} / ${autoCaptions.join(', ') || '-'}]`, result.verdict, result.reason];
+    `${title} [${originalAudio || '-'} / ${autoCaptions.join(', ') || '-'} / ${descriptionLanguage || '-'}]`, result.verdict, result.reason];
+}));
+
+section('Playlists, mixes and podcasts', COLLECTION_CASES.map(([title, first, expected]) => {
+  const { verdict, reason } = classifyCollection(title, { verdict: first, source: 'audio', reason: first });
+  return [verdict === expected, `${title} [first video: ${first}]`, verdict, reason];
+}));
+
+section('Language of a description', DESCRIPTION_CASES.map(([text, expected]) => {
+  const language = detectLanguage(text);
+  return [language === expected, text || '(empty)', String(language)];
 }));
 
 // Fake YouTube answers, reduced to the essentials (format seen on 2026-12-23).
@@ -50,6 +60,7 @@ const list = {
   b: [{ lockupViewModel: { contentType: 'LOCKUP_CONTENT_TYPE_VIDEO', contentId: 'bbbbbbbbbbb',
     metadata: { lockupMetadataViewModel: { title: { content: 'New format' } } } } }],
   c: { lockupViewModel: { contentType: 'LOCKUP_CONTENT_TYPE_PLAYLIST', contentId: 'PLxxx',
+    rendererContext: { commandContext: { onTap: { innertubeCommand: { watchEndpoint: { videoId: 'ddddddddddd' } } } } },
     metadata: { lockupMetadataViewModel: { title: { content: 'Playlist' } } } } },
   d: { videoRenderer: { videoId: 'aaaaaaaaaaa', title: { simpleText: 'Duplicate' } } }
 };
@@ -70,13 +81,14 @@ function check(name, actual, expected) {
   return [a === b, name, a];
 }
 section('Reading YouTube data', [
-  check('Both formats read, playlist and duplicate ignored', readVideos(list), [
+  check('Both formats and the playlist read, duplicate ignored', readVideos(list), [
     { id: 'aaaaaaaaaaa', shownTitle: 'Old format', dubbed: false },
-    { id: 'bbbbbbbbbbb', shownTitle: 'New format', dubbed: false }]),
+    { id: 'bbbbbbbbbbb', shownTitle: 'New format', dubbed: false },
+    { id: 'PLxxx', shownTitle: 'Playlist', dubbed: false, isCollection: true, firstVideoId: 'ddddddddddd' }]),
   check('Unknown structure: no video, no error', readVideos({ x: { y: [1, null, 'z'] } }), []),
   check('Empty answer: no error', [readVideos(null), readPlayer({}), readPlayer(null)], [[], null, null]),
   check('Dubbed video: original and dub told apart', readPlayer(dubbed),
-    { id: 'ccccccccccc', title: 'Hello', originalAudio: 'en-US', playingAudio: 'fr', autoCaptions: ['en'] }),
+    { id: 'ccccccccccc', title: 'Hello', description: '', originalAudio: 'en-US', playingAudio: 'fr', autoCaptions: ['en'] }),
   check('"Not a bot" refusal recognized, age limit and normal answer ignored', [
     { playabilityStatus: { status: 'LOGIN_REQUIRED', reason: 'Sign in to confirm you’re not a bot' } },
     { playabilityStatus: { status: 'LOGIN_REQUIRED', reason: 'Sign in to confirm your age' } },

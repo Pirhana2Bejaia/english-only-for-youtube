@@ -12,6 +12,7 @@ English, without changing the order chosen by your own recommendations. Tested i
 
 - **Not in English:** the video is removed before it is displayed.
 - **Language unknown:** the video stays, with an "Unverified" badge.
+- **Playlists, mixes and podcasts:** judged by the language of their first video, then by their title.
 - **Shorts:** hidden, together with the Shorts button. To see them again, turn off **Hide Shorts**
   in the extension's panel.
 - **Almost nothing left:** after 4 nearly empty loads in a row, loading pauses and a
@@ -32,7 +33,9 @@ After changing the code, click **Reload** under the extension, then reload YouTu
 1. **Spoken language**, requested from YouTube before the video is displayed: the original audio
    track, or else the automatic captions.
 2. **Original title**, when YouTube does not give the language (a video without speech, for example).
-3. Still not sure: the video is kept, with the "Unverified" badge.
+3. **Description**, as a tie-breaker: YouTube sometimes announces English captions for a video
+   spoken in another language. If the title and description disagree with them, they win.
+4. Still not sure: the video is kept, with the "Unverified" badge.
 
 To see the reason for each decision, turn on **Debug mode** in the panel, then open the
 browser console (**F12**).
@@ -54,7 +57,8 @@ the extension only asks for the title (oEmbed).
 - A list is displayed after 4 seconds at most: a video not checked by then gets the badge.
 - Inside the player (full screen, end of a video), only suggestions that are already checked
   are shown, so that wall may have fewer videos, or none.
-- Playlists, mixes, ads and autoplay are not filtered.
+- A playlist can mix several languages: only its first video is checked.
+- Ads and autoplay are not filtered.
 - Channel pages, subscriptions and history are not filtered by language.
 - Shorts are hidden, not filtered by language. A Short opened from a direct link still plays.
 - If YouTube changes its structure, filtering may stop working; the page itself stays normal.

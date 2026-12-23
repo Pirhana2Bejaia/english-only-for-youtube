@@ -10,11 +10,19 @@
   const MAX_VIDEOS = 3000;                       // maximum size of the memory
   // Without a spoken language, ask again after 3 days: YouTube sometimes adds captions later.
   const TITLE_LIFETIME = 3 * 24 * 3600 * 1000;
+  // Increase this number when the detection rules change: older results are then checked again.
+  const RULES = 2;
   const VERDICTS = ['english', 'other', 'uncertain'];
 
   let pending = {};
   let saveTimer = null;
   let saving = Promise.resolve();
+
+  function isUsable(result) {
+    if (result.rules !== RULES) return false;
+    const isFinal = result.source === 'audio' && result.verdict !== 'uncertain';
+    return isFinal || (result.complete && Date.now() - result.time < TITLE_LIFETIME);
+  }
 
   function send(message) {
     window.postMessage({ eoy: 'to-page', ...message }, location.origin);
@@ -25,12 +33,7 @@
     try {
       stored = await chrome.storage.local.get({ settings: DEFAULTS, cache: {} });
     } catch (error) { /* storage unavailable: use the default settings */ }
-    const now = Date.now();
-    const cache = {};
-    for (const [id, result] of Object.entries(stored.cache || {})) {
-      const isFinal = result.source === 'audio' && result.verdict !== 'uncertain';
-      if (isFinal || (result.complete && now - result.time < TITLE_LIFETIME)) cache[id] = result;
-    }
+    const cache = Object.fromEntries(Object.entries(stored.cache || {}).filter(([, result]) => isUsable(result)));
     send({ type: 'start', settings: { ...DEFAULTS, ...stored.settings }, cache });
   }
 
@@ -41,7 +44,7 @@
     const { cache } = await chrome.storage.local.get({ cache: {} });
     for (const [id, result] of Object.entries(batch)) {
       // A result based on the title never replaces a result based on the audio.
-      if (cache[id] && cache[id].source === 'audio' && result.source !== 'audio') continue;
+      if (cache[id] && isUsable(cache[id]) && cache[id].source === 'audio' && result.source !== 'audio') continue;
       cache[id] = result;
     }
     const entries = Object.entries(cache);
@@ -60,7 +63,9 @@
       reason: String(result.reason || '').slice(0, 200),
       title: result.title ? String(result.title).slice(0, 200) : null,
       autoCaptions: (Array.isArray(result.autoCaptions) ? result.autoCaptions : []).slice(0, 30).map(String),
+      descriptionLanguage: /^[a-z]{2}$/.test(result.descriptionLanguage || '') ? result.descriptionLanguage : null,
       complete: true,
+      rules: RULES,
       time: Date.now()
     };
     if (saveTimer) return;
