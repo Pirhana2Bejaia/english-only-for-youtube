@@ -163,6 +163,21 @@
     }
   }
 
+  // Number of videos per row on the home page. YouTube keeps it in a CSS variable.
+  function countPerRow() {
+    const grid = document.querySelector('ytd-rich-grid-renderer');
+    const count = grid && Number(getComputedStyle(grid).getPropertyValue('--ytd-rich-grid-items-per-row'));
+    return count > 0 ? count : 3;
+  }
+
+  // The videos of a home page shelf ("New music videos this week", etc.), or null for another shelf.
+  function openShelf(element) {
+    const content = element.richSectionRenderer && element.richSectionRenderer.content;
+    const shelf = content && content.richShelfRenderer;
+    const items = (shelf && shelf.contents) || [];
+    return items.length && items.every((item) => item.richItemRenderer) ? items : null;
+  }
+
   // Applies the decisions: actions = Map(ID -> { action: 'remove' | 'badge' | 'keep', title }).
   // title = original title to show instead of YouTube's translation, or null.
   // A video missing from the Map is left alone.
@@ -171,21 +186,25 @@
     for (const key of Object.keys(node)) {
       const value = node[key];
       if (!Array.isArray(value)) { applyActions(value, actions, badgeText); continue; }
-      node[key] = value.filter((element) => {
+      node[key] = value.flatMap((element) => {
         const item = findItem(element);
         if (!item) {
           // A shelf ("Top news", etc.) that loses all its videos is removed too.
           const isShelf = element && (element.richSectionRenderer || element.shelfRenderer);
-          const hadVideos = isShelf && readVideos(element).length > 0;
+          const before = isShelf ? readVideos(element).length : 0;
           applyActions(element, actions, badgeText);
-          return !(hadVideos && readVideos(element).length === 0);
+          const after = before ? readVideos(element).length : 0;
+          if (before && !after) return [];
+          // Not enough videos left to fill a row: they join the main list, and leave no gap.
+          const isBroken = after < before && after < countPerRow();
+          return (isBroken && openShelf(element)) || [element];
         }
         const { action, title } = actions.get(item.id) || {};
         if (title && action !== 'remove') renameTitle(item.value, item.shownTitle, title);
         if (action === 'badge') {
           try { addBadge(item, badgeText); } catch (error) { /* unknown format: no badge */ }
         }
-        return action !== 'remove';
+        return action === 'remove' ? [] : [element];
       });
     }
   }
@@ -402,6 +421,23 @@
     return true;
   }
 
+  // ---------- Loading ahead ----------
+  // YouTube loads more when its loader enters the screen. Since many videos are removed, that is
+  // too late to scroll smoothly. We stretch the loader upwards, invisibly: it enters the screen
+  // about one screen earlier, and YouTube sends its usual request by itself.
+
+  const aheadStyle = document.createElement('style');
+  aheadStyle.textContent = `
+    ytd-rich-grid-renderer > #contents > ytd-continuation-item-renderer {
+      margin-top: -120vh !important; padding-top: 120vh !important;
+      pointer-events: none;   /* it now covers videos: clicks go through */
+    }`;
+
+  function loadAhead(active) {
+    if (active) document.documentElement.append(aheadStyle);
+    else aheadStyle.remove();
+  }
+
   // ---------- Shorts ----------
   // Shorts are hidden with a style sheet: nothing to reload, and nothing flashes on screen.
   // "Shorts" is a brand name, so YouTube does not translate it.
@@ -587,23 +623,33 @@
     }
 
     // Tells the user when our checks keep YouTube waiting.
+    // Only if the bottom of the list is on screen: otherwise there are still videos to look at.
     const WAIT_MS = 2500;
-    let waiting = 0;
+    let waitShown = false;
+
+    function showWait(isWaiting) {
+      if (isWaiting === waitShown) return;
+      waitShown = isWaiting;
+      handlers.onWait(isWaiting);
+    }
+
+    function isLoaderOnScreen() {
+      return [...document.querySelectorAll('ytd-continuation-item-renderer')].some((loader) => {
+        const { bottom, height } = loader.getBoundingClientRect();
+        return height > 0 && bottom > 0 && bottom - 60 < window.innerHeight && !loader.closest('ytd-comments');
+      });
+    }
+
     async function announceWait(promise) {
-      let isLate = false;
-      const timer = setTimeout(() => {
-        isLate = true;
-        waiting += 1;
-        handlers.onWait(true);
-      }, WAIT_MS);
+      const start = Date.now();
+      const timer = setInterval(() => {
+        if (Date.now() - start > WAIT_MS) showWait(isLoaderOnScreen());
+      }, 500);
       try {
         return await promise;
       } finally {
-        clearTimeout(timer);
-        if (isLate) {
-          waiting -= 1;
-          if (!waiting) handlers.onWait(false);
-        }
+        clearInterval(timer);
+        showWait(false);
       }
     }
 
@@ -815,5 +861,5 @@
     return data.title ? { title: data.title } : { missing: true };
   }
 
-  globalThis.EOY_YouTube = { listen, fetchDetails, fetchOriginalTitle, currentVideoId, hideShorts, readVideos, readPlayer, findSurface, applyActions, createSplitter, isRefusal, isLastList, splitList };
+  globalThis.EOY_YouTube = { listen, fetchDetails, fetchOriginalTitle, currentVideoId, hideShorts, loadAhead, readVideos, readPlayer, findSurface, applyActions, createSplitter, isRefusal, isLastList, splitList };
 })();

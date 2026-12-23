@@ -44,6 +44,7 @@
   function applySettings(newSettings) {
     settings = newSettings;
     YouTube.hideShorts(settings.enabled && settings.hideShorts);
+    YouTube.loadAhead(settings.enabled);
   }
 
   function send(message) {

@@ -23,6 +23,9 @@ English, without changing the order chosen by your own recommendations. Tested i
   in the extension's panel.
 - **Almost nothing left:** after 4 nearly empty loads in a row, loading pauses and a
   "Keep looking" button appears.
+- **Shelves of the home page** ("New music videos this week", etc.): when too few videos are left to
+  fill a row, they join the main list, so there is no gap.
+- **Smoother scrolling:** the next videos of the home page are loaded about one screen in advance.
 - **End of the home page:** a message offers to load new suggestions.
 
 It never changes your YouTube settings.

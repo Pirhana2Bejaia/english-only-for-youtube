@@ -160,6 +160,26 @@ section('End of the home page', [
   check('An answer that is not a list says nothing', isLastList({ responseContext: {} }), false)
 ]);
 
+const richItem = (id) => ({ richItemRenderer: { content: { videoRenderer: { videoId: id, title: { simpleText: `Title ${id}` } } } } });
+const homeShelf = (...ids) => ({ richSectionRenderer: { content: { richShelfRenderer: { contents: ids.map(richItem) } } } });
+const filterShelf = (shelf, ...removed) => {
+  const list = { contents: [richItem('before00001'), shelf, richItem('after000001')] };
+  const actionsById = new Map(readVideos(list).map(({ id }) => [id, { action: removed.includes(id) ? 'remove' : 'keep' }]));
+  applyActions(list, actionsById, 'Unverified');
+  return list.contents.map((element) => (element.richSectionRenderer ? `shelf of ${readVideos(element).length}`
+    : element.richItemRenderer.content.videoRenderer.videoId));
+};
+const fourIds = ['shelf000001', 'shelf000002', 'shelf000003', 'shelf000004'];
+section('Home page shelves (3 videos per row here)', [
+  check('Too few videos left: they join the main list', filterShelf(homeShelf(...fourIds), 'shelf000001', 'shelf000003'),
+    ['before00001', 'shelf000002', 'shelf000004', 'after000001']),
+  check('Enough videos to fill a row: the shelf stays', filterShelf(homeShelf(...fourIds), 'shelf000001'),
+    ['before00001', 'shelf of 3', 'after000001']),
+  check('Nothing left: the shelf goes away', filterShelf(homeShelf(...fourIds), ...fourIds), ['before00001', 'after000001']),
+  check('Nothing removed: a small shelf stays as YouTube made it', filterShelf(homeShelf('shelf000001')),
+    ['before00001', 'shelf of 1', 'after000001'])
+]);
+
 const manyVideos = Array.from({ length: 20 }, (_, index) => (
   { videoRenderer: { videoId: `video${String(index).padStart(6, '0')}`, title: { simpleText: 'A video' } } }));
 const realLoader = { continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token: 'YOUTUBE' } } } };
