@@ -14,13 +14,17 @@ English, without changing the order chosen by your own recommendations. Tested i
 - **Language unknown:** the video is hidden too, so that only videos identified as English are shown.
   This also hides some English videos. To see them all, with an "Unverified" badge, turn off
   **Hide unverified videos** in the extension's panel.
+- **Translated titles:** replaced by the original ones, in lists and on the page of the video.
+- **Dubbed videos:** the original audio track is put back when the video starts. If you then choose
+  another track yourself, your choice is respected.
+- **Opening a video that is not in English:** a small message says so. It does not block the video.
 - **Playlists, mixes and podcasts:** judged by the language of their first video, then by their title.
 - **Shorts:** hidden, together with the Shorts button. To see them again, turn off **Hide Shorts**
   in the extension's panel.
 - **Almost nothing left:** after 4 nearly empty loads in a row, loading pauses and a
   "Keep looking" button appears.
 
-Coming next: original titles and audio instead of translated ones, and a welcome page.
+Coming next: a welcome page.
 
 ## Install
 
@@ -28,7 +32,8 @@ Coming next: original titles and audio instead of translated ones, and a welcome
 2. Turn on **Developer mode**.
 3. Click **Load unpacked** and choose this folder.
 
-After changing the code, click **Reload** under the extension, then reload YouTube (**F5**).
+After changing the code, click **Reload** under the extension, then reload every open YouTube tab
+(**F5**): until then, they keep running the old version. The version is shown in the panel.
 
 ## How the language is found
 
@@ -39,7 +44,9 @@ After changing the code, click **Reload** under the extension, then reload YouTu
    word lists for 12 common languages.
 3. **Description**, as a tie-breaker: YouTube sometimes announces English captions for a video
    spoken in another language. If the title and description disagree with them, they win.
-4. Still not sure: the video is "unverified" (hidden, or shown with a badge, depending on the option).
+4. **Channel**: a channel almost always speaks the same language, so the videos already checked
+   settle the doubts about the others. This is learned on your computer, as you browse.
+5. Still not sure: the video is "unverified" (hidden, or shown with a badge, depending on the option).
 
 To see the reason for each decision, turn on **Debug mode** in the panel, then open the
 browser console (**F12**).
@@ -66,7 +73,10 @@ the extension only asks for the title (oEmbed).
 - Inside the player (full screen, end of a video), only suggestions that are already checked
   are shown, so that wall may have fewer videos, or none.
 - A playlist can mix several languages: only its first video is checked.
-- Ads and autoplay are not filtered.
+- Ads, autoplay and the cards that authors place at the end of their own videos are not filtered.
+- Descriptions and chapters may still be translated by YouTube.
+- Putting back the original audio relies on undocumented functions of YouTube's player. If they
+  change, the video keeps the audio chosen by YouTube.
 - Channel pages, subscriptions and history are not filtered by language.
 - Shorts are hidden, not filtered by language. A Short opened from a direct link still plays.
 - If YouTube changes its structure, filtering may stop working; the page itself stays normal.
@@ -79,7 +89,7 @@ the extension only asks for the title (oEmbed).
 | `youtube.js` | Everything that depends on YouTube's structure |
 | `language.js` | Language detection |
 | `main.js` | Decides for each video and limits loading |
-| `ui.js` | The "Keep looking" button |
+| `ui.js` | The small messages at the bottom of the page |
 | `bridge.js` | Settings and memory |
 | `popup/` | The panel behind the icon |
 | `tests/` | Open `tests/tests.html` in the browser to run the tests |

@@ -132,7 +132,8 @@
       .replace(/https?:\/\/\S+/gi, ' ')
       .replace(/[#@][\p{L}\p{N}_.]+/gu, ' ')
       .replace(/\bUS\b/g, ' ')   // "US Open" is not the English word "us"
-      .replace(/[([](?:ft|feat|avec|with)\b[^)\]]*[)\]]/giu, ' ')
+      // Guests are only names, but "avec" or "with" says something about the language.
+      .replace(/[([](ft|feat|avec|with)\b[^)\]]*[)\]]/giu, (all, word) => (/^f/i.test(word) ? ' ' : ` ${word} `))
       .replace(/[’‘ʼ]/g, "'");
   }
 
@@ -311,6 +312,24 @@
     return { ...spoken, source: 'audio' };
   }
 
+  // A channel almost always speaks the same language. This settles what one video alone cannot.
+  // votes = { english, other } for the other videos of the channel: 2 points when the spoken
+  // language is known, 1 point when only the title is.
+  function applyChannel(result, votes) {
+    if (result.source === 'audio' || result.verdict === 'other') return result;
+    const summary = `channel: ${votes.english} points for English, ${votes.other} against`;
+    const speaksOther = votes.other >= 2 && votes.other >= votes.english * 4;
+    const speaksEnglish = votes.english >= 2 && votes.english >= votes.other * 4;
+    // Contradicting an English title takes more evidence than settling a doubt.
+    if (speaksOther && (result.verdict === 'uncertain' || votes.other >= 4)) {
+      return { ...result, verdict: 'other', language: null, source: 'channel', reason: `${result.reason}, ${summary}` };
+    }
+    if (speaksEnglish && result.verdict === 'uncertain') {
+      return { ...result, verdict: 'english', source: 'channel', reason: `${result.reason}, ${summary}` };
+    }
+    return result;
+  }
+
   // Playlist, mix or podcast: judged by its first video, then by its own title.
   function classifyCollection(title, firstVideo, detected = null) {
     const written = classifyTitle(String(title || '').replace(/^Mix\s*[-–:]\s*/i, ''), false, detected);
@@ -326,5 +345,5 @@
     return { verdict, source, reason };
   }
 
-  globalThis.EOY_Language = { classifyTitle, classifySpoken, classifyVideo, classifyCollection, detectLanguage };
+  globalThis.EOY_Language = { classifyTitle, classifySpoken, classifyVideo, classifyCollection, applyChannel, detectLanguage, nameOf };
 })();

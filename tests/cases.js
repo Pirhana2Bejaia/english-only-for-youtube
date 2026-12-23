@@ -201,3 +201,16 @@ const DETECTED_VIDEO_CASES = [
   ['Lin Gaoyuan vs Wen Ruibo', { language: 'fil', reliable: false }, [], 'zh', 'other'],
   ['Lin Gaoyuan vs Wen Ruibo', { language: 'fil', reliable: false }, ['en'], 'en', 'english']
 ];
+
+// Channel rule: [verdict of the video, its evidence, points for English, points against, expected answer].
+const CHANNEL_CASES = [
+  ['uncertain', 'title', 0, 2, 'other'],
+  ['uncertain', 'title', 2, 0, 'english'],
+  ['uncertain', 'title', 0, 1, 'uncertain'],
+  ['uncertain', 'title', 4, 4, 'uncertain'],
+  ['uncertain', 'title', 0, 0, 'uncertain'],
+  ['english', 'title', 0, 2, 'english'],
+  ['english', 'title', 0, 4, 'other'],
+  ['english', 'audio', 0, 20, 'english'],
+  ['other', 'title', 20, 0, 'other']
+];

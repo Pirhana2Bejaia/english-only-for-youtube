@@ -68,13 +68,25 @@
     return null;
   }
 
+  // Channel IDs start with "UC". The first one in a card is the channel of the video.
+  function findChannelId(value) {
+    let id = null;
+    walk(value, (key, node) => {
+      if (!id && key === 'browseEndpoint' && /^UC/.test(node.browseId || '')) id = node.browseId;
+      return !id;
+    });
+    return id;
+  }
+
   function readListItem(key, value) {
     if (OLD_ITEMS.has(key) && value.videoId) {
-      return { id: value.videoId, shownTitle: readText(value.title), dubbed: isDubbed(value) };
+      return { id: value.videoId, shownTitle: readText(value.title), dubbed: isDubbed(value),
+        channelId: findChannelId(value) };
     }
     if (key === 'lockupViewModel' && value.contentType === 'LOCKUP_CONTENT_TYPE_VIDEO' && value.contentId) {
       const metadata = value.metadata && value.metadata.lockupMetadataViewModel;
-      return { id: value.contentId, shownTitle: readText(metadata && metadata.title), dubbed: isDubbed(value) };
+      return { id: value.contentId, shownTitle: readText(metadata && metadata.title), dubbed: isDubbed(value),
+        channelId: findChannelId(value) };
     }
     if (key === 'lockupViewModel' && value.contentId && COLLECTIONS.test(value.contentType)) {
       const metadata = value.metadata && value.metadata.lockupMetadataViewModel;
@@ -120,7 +132,7 @@
     for (const key of Object.keys(inside || {})) {
       const value = inside[key];
       const item = value && typeof value === 'object' && readListItem(key, value);
-      if (item) return { id: item.id, key, value };
+      if (item) return { id: item.id, shownTitle: item.shownTitle, key, value };
     }
     return null;
   }
@@ -138,7 +150,21 @@
     }
   }
 
-  // Applies the decisions: actions = Map(ID -> 'remove' | 'badge' | 'keep').
+  // Replaces a title everywhere in a piece of data, including in labels read by screen readers
+  // ("Title 12 minutes").
+  function renameTitle(node, shownTitle, title) {
+    if (!node || typeof node !== 'object' || !shownTitle) return;
+    if (Array.isArray(node.runs) && node.runs.length > 1 && readText(node) === shownTitle) node.runs = [{ text: title }];
+    for (const key of Object.keys(node)) {
+      const value = node[key];
+      if (typeof value !== 'string') renameTitle(value, shownTitle, title);
+      else if (value === shownTitle) node[key] = title;
+      else if (key === 'label' && value.startsWith(`${shownTitle} `)) node[key] = title + value.slice(shownTitle.length);
+    }
+  }
+
+  // Applies the decisions: actions = Map(ID -> { action: 'remove' | 'badge' | 'keep', title }).
+  // title = original title to show instead of YouTube's translation, or null.
   // A video missing from the Map is left alone.
   function applyActions(node, actions, badgeText) {
     if (!node || typeof node !== 'object') return;
@@ -154,7 +180,8 @@
           applyActions(element, actions, badgeText);
           return !(hadVideos && readVideos(element).length === 0);
         }
-        const action = actions.get(item.id);
+        const { action, title } = actions.get(item.id) || {};
+        if (title && action !== 'remove') renameTitle(item.value, item.shownTitle, title);
         if (action === 'badge') {
           try { addBadge(item, badgeText); } catch (error) { /* unknown format: no badge */ }
         }
@@ -171,6 +198,18 @@
       value.results = value.results.filter(({ endScreenVideoRenderer: video }) => !video || known.has(video.videoId));
       return false;
     });
+  }
+
+  // The page of a video: its title is translated too. The player always receives the original one.
+  function restorePageTitle(data, originalTitles) {
+    const endpoint = data.currentVideoEndpoint && data.currentVideoEndpoint.watchEndpoint;
+    const title = endpoint && originalTitles.get(endpoint.videoId);
+    let shownTitle = '';
+    walk(data.contents, (key, value) => {
+      if (!shownTitle && key === 'videoPrimaryInfoRenderer') shownTitle = readText(value.title);
+      return !shownTitle;
+    });
+    if (title && shownTitle && title !== shownTitle) renameTitle(data, shownTitle, title);
   }
 
   // The main lists, and how YouTube adds more items to them.
@@ -271,6 +310,7 @@
     return {
       id: details.videoId,
       title: details.title || '',
+      channelId: details.channelId || null,
       description: String(details.shortDescription || '').slice(0, 600),
       originalAudio,
       playingAudio,
@@ -282,6 +322,32 @@
   // which YouTube loads with the same kind of answer.
   function currentVideoId() {
     return location.pathname === '/watch' ? new URLSearchParams(location.search).get('v') : null;
+  }
+
+  // ---------- Original audio ----------
+  // These player functions are not documented by YouTube: if one is missing, nothing happens.
+
+  let audioDoneFor = null;   // video already handled: a later choice made by the user is respected
+
+  function isOriginalTrack(track) {
+    return readAudioLabel(typeof track.getXtags === 'function' ? track.getXtags() : String(track.id).split(';')[1]).isOriginal;
+  }
+
+  // Returns true if YouTube was playing a dub and the original track was put back.
+  function restoreOriginalAudio() {
+    const player = document.getElementById('movie_player');
+    const videoId = currentVideoId();
+    if (!player || !videoId || audioDoneFor === videoId || typeof player.setAudioTrack !== 'function') return false;
+    // During an ad, the player describes the ad: wait for the video itself.
+    if (player.getPresentingPlayerType() !== 1 || player.getVideoData().video_id !== videoId) return false;
+    const tracks = player.getAvailableAudioTracks() || [];
+    const original = tracks.find(isOriginalTrack);
+    const current = player.getAudioTrack();
+    if (!tracks.length || !current) return false;
+    audioDoneFor = videoId;
+    if (!original || isOriginalTrack(current)) return false;
+    player.setAudioTrack(original);
+    return true;
   }
 
   // ---------- Shorts ----------
@@ -336,14 +402,17 @@
   //   isActive()        -> true, false, or null while the settings are still unknown
   //   knownActions(videos) -> Map of the videos already in memory (immediate answer)
   //   plan(list)        -> promise of a complete Map, or of null to change nothing
-  //   onPlayer(info), onNavigate(), onError(where, error)
+  //   onPlayer(info), onAudioRestored(), onNavigate(), onError(where, error)
   function listen(handlers, badgeText) {
     const deferred = [];   // first lists put on hold
+    const originalTitles = new Map();   // video ID -> title given to the player
 
     function receivePlayer(data) {
       try {
         const info = readPlayer(data);
-        if (info) handlers.onPlayer(info);
+        if (!info) return;
+        if (info.title) originalTitles.set(info.id, info.title);
+        handlers.onPlayer(info);
       } catch (error) {
         handlers.onError('player', error);
       }
@@ -358,6 +427,7 @@
       if (active === false) return;
       const surface = endpoint && findSurface(endpoint, data);
       if (!surface) return;
+      if (active && endpoint === 'next') restorePageTitle(data, originalTitles);
       const videos = readVideos(data);
       if (!videos.length) return;
 
@@ -546,7 +616,21 @@
     };
 
     // --- 3. Page change ---
-    document.addEventListener('yt-navigate-start', () => handlers.onNavigate());
+    document.addEventListener('yt-navigate-start', () => {
+      audioDoneFor = null;
+      handlers.onNavigate();
+    });
+    // Media events do not bubble, but they can be caught on their way down (third argument).
+    for (const name of ['loadeddata', 'playing']) {
+      document.addEventListener(name, () => {
+        try {
+          if (handlers.isActive() && restoreOriginalAudio()) handlers.onAudioRestored();
+        } catch (error) {
+          audioDoneFor = currentVideoId();   // do not insist on this video
+          handlers.onError('original audio', error);
+        }
+      }, true);
+    }
     document.addEventListener('yt-navigate-finish', () => {
       updateShorts();
       for (const delay of [0, 300, 1000, 3000]) setTimeout(markShortsFilter, delay);
@@ -561,7 +645,7 @@
   // they are not tied to the user's account and do not change the watch history.
 
   // Only ask for the fields we need: ~3 KB per video instead of ~250 KB.
-  const FIELDS = 'playabilityStatus(status,reason),videoDetails(videoId,title,shortDescription),' +
+  const FIELDS = 'playabilityStatus(status,reason),videoDetails(videoId,title,channelId,shortDescription),' +
     'captions(playerCaptionsTracklistRenderer(captionTracks(languageCode,kind))),' +
     'streamingData(adaptiveFormats(audioTrack,xtags))';
 

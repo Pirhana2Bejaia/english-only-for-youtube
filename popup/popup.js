@@ -32,4 +32,5 @@ document.getElementById('clear').addEventListener('click', async () => {
   message.textContent = 'Memory cleared.';
 });
 
+document.getElementById('version').textContent = `Version ${chrome.runtime.getManifest().version}`;
 load();

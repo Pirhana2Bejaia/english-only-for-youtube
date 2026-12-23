@@ -15,6 +15,7 @@
   const LANGUAGE_CODE = /^[a-z]{2,3}(-[A-Za-z0-9]+)*$/;   // en, fil, zh-Latn...
   const VERDICTS = ['english', 'other', 'uncertain'];
 
+  let cutOffReported = false;
   let pending = {};
   let saveTimer = null;
   let saving = Promise.resolve();
@@ -64,6 +65,8 @@
       reason: String(result.reason || '').slice(0, 200),
       title: result.title ? String(result.title).slice(0, 200) : null,
       autoCaptions: (Array.isArray(result.autoCaptions) ? result.autoCaptions : []).slice(0, 30).map(String),
+      language: LANGUAGE_CODE.test(result.language || '') ? result.language : null,
+      channelId: /^UC[\w-]{22}$/.test(result.channelId || '') ? result.channelId : null,
       detected: cleanDetected(result.detected),
       descriptionLanguage: LANGUAGE_CODE.test(result.descriptionLanguage || '') ? result.descriptionLanguage : null,
       complete: true,
@@ -98,8 +101,19 @@
     return { language: detected.language, reliable: Boolean(detected.reliable) };
   }
 
+  // After an update, tabs that are already open keep running the old version until they are reloaded.
+  // Chrome then cuts this file off from the extension: we tell the user instead of failing silently.
+  function isCutOff() {
+    return !(globalThis.chrome && chrome.runtime && chrome.runtime.id);
+  }
+
   window.addEventListener('message', (event) => {
     if (event.source !== window || !event.data || event.data.eoy !== 'to-bridge') return;
+    if (isCutOff()) {
+      if (!cutOffReported) send({ type: 'outdated' });
+      cutOffReported = true;
+      return;
+    }
     if (event.data.type === 'hello') start();
     if (event.data.type === 'detect') answerDetect(event.data);
     if (event.data.type === 'save') save(event.data.id, event.data.result);

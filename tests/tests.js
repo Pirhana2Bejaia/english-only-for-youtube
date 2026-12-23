@@ -1,6 +1,6 @@
 // Runs every test and shows the result in the page.
 
-const { classifyTitle, classifySpoken, classifyVideo, classifyCollection, detectLanguage } = EOY_Language;
+const { classifyTitle, classifySpoken, classifyVideo, classifyCollection, applyChannel, detectLanguage } = EOY_Language;
 const { readVideos, readPlayer, findSurface, applyActions, createSplitter, hideShorts, isRefusal } = EOY_YouTube;
 let passed = 0;
 let failed = 0;
@@ -58,6 +58,11 @@ section('Playlists, mixes and podcasts', COLLECTION_CASES.map(([title, first, ex
   return [verdict === expected, `${title} [first video: ${first}]`, verdict, reason];
 }));
 
+section('What the channel usually speaks', CHANNEL_CASES.map(([verdict, source, english, other, expected]) => {
+  const result = applyChannel({ verdict, source, reason: '' }, { english, other });
+  return [result.verdict === expected, `${verdict} (${source}), channel: ${english} / ${other}`, result.verdict, result.reason];
+}));
+
 section('Language of a description', DESCRIPTION_CASES.map(([text, expected]) => {
   const language = detectLanguage(text);
   return [language === expected, text || '(empty)', String(language)];
@@ -67,7 +72,8 @@ section('Language of a description', DESCRIPTION_CASES.map(([text, expected]) =>
 const label = (kind, lang) => btoa(`\n\r\n\x05acont\x12${String.fromCharCode(kind.length)}${kind}` +
   `\n\x0a\n\x04lang\x12${String.fromCharCode(lang.length)}${lang}`);
 const list = {
-  a: { videoRenderer: { videoId: 'aaaaaaaaaaa', title: { runs: [{ text: 'Old ' }, { text: 'format' }] } } },
+  a: { videoRenderer: { videoId: 'aaaaaaaaaaa', title: { runs: [{ text: 'Old ' }, { text: 'format' }] },
+    ownerText: { runs: [{ navigationEndpoint: { browseEndpoint: { browseId: 'UCaaaaaaaaaaaaaaaaaaaaaa' } } }] } } },
   b: [{ lockupViewModel: { contentType: 'LOCKUP_CONTENT_TYPE_VIDEO', contentId: 'bbbbbbbbbbb',
     metadata: { lockupMetadataViewModel: { title: { content: 'New format' } } } } }],
   c: { lockupViewModel: { contentType: 'LOCKUP_CONTENT_TYPE_PLAYLIST', contentId: 'PLxxx',
@@ -93,13 +99,13 @@ function check(name, actual, expected) {
 }
 section('Reading YouTube data', [
   check('Both formats and the playlist read, duplicate ignored', readVideos(list), [
-    { id: 'aaaaaaaaaaa', shownTitle: 'Old format', dubbed: false },
-    { id: 'bbbbbbbbbbb', shownTitle: 'New format', dubbed: false },
+    { id: 'aaaaaaaaaaa', shownTitle: 'Old format', dubbed: false, channelId: 'UCaaaaaaaaaaaaaaaaaaaaaa' },
+    { id: 'bbbbbbbbbbb', shownTitle: 'New format', dubbed: false, channelId: null },
     { id: 'PLxxx', shownTitle: 'Playlist', dubbed: false, isCollection: true, firstVideoId: 'ddddddddddd' }]),
   check('Unknown structure: no video, no error', readVideos({ x: { y: [1, null, 'z'] } }), []),
   check('Empty answer: no error', [readVideos(null), readPlayer({}), readPlayer(null)], [[], null, null]),
   check('Dubbed video: original and dub told apart', readPlayer(dubbed),
-    { id: 'ccccccccccc', title: 'Hello', description: '', originalAudio: 'en-US', playingAudio: 'fr', autoCaptions: ['en'] }),
+    { id: 'ccccccccccc', title: 'Hello', channelId: null, description: '', originalAudio: 'en-US', playingAudio: 'fr', autoCaptions: ['en'] }),
   check('"Not a bot" refusal recognized, age limit and normal answer ignored', [
     { playabilityStatus: { status: 'LOGIN_REQUIRED', reason: 'Sign in to confirm you’re not a bot' } },
     { playabilityStatus: { status: 'LOGIN_REQUIRED', reason: 'Sign in to confirm your age' } },
@@ -111,14 +117,14 @@ section('Reading YouTube data', [
 // A fake home page: 3 videos, a shelf, some Shorts and the loader.
 const box = (id, badges) => ({ richItemRenderer: { content: { lockupViewModel: {
   contentType: 'LOCKUP_CONTENT_TYPE_VIDEO', contentId: id, metadata: { lockupMetadataViewModel: {
-    title: { content: id }, metadata: { contentMetadataViewModel: { metadataRows: badges ? [{ badges }] : [] } } } } } } } });
+    title: { content: `Title ${id}` }, metadata: { contentMetadataViewModel: { metadataRows: badges ? [{ badges }] : [] } } } } } } } });
 const fakeHome = () => ({ contents: [
   box('english0001'), box('french00001'), box('unsure00001'),
   { richSectionRenderer: { content: { richShelfRenderer: { contents: [box('french00002')] } } } },
   { richSectionRenderer: { content: { richShelfRenderer: { contents: [{ shortsLockupViewModel: {} }] } } } },
   { continuationItemRenderer: {} }] });
-const actions = new Map([['english0001', 'keep'], ['french00001', 'remove'],
-  ['unsure00001', 'badge'], ['french00002', 'remove']]);
+const actions = new Map([['english0001', { action: 'keep', title: 'The original title' }], ['french00001', { action: 'remove' }],
+  ['unsure00001', { action: 'badge', title: null }], ['french00002', { action: 'remove' }]]);
 const filtered = fakeHome();
 applyActions(filtered, actions, 'Unverified');
 const untouched = fakeHome();
@@ -150,6 +156,8 @@ section('Filtering', [
   check('The emptied shelf goes away, the Shorts and the loader stay', filtered.contents.length, 4),
   check('Badge only on the uncertain video',
     filtered.contents.slice(0, 2).map((element) => JSON.stringify(element).includes('Unverified')), [false, true]),
+  check('The translated title is replaced by the original one',
+    readVideos(filtered).map((video) => video.shownTitle), ['The original title', 'Title unsure00001']),
   check('Without a decision, nothing changes', JSON.stringify(untouched) === JSON.stringify(fakeHome()), true),
   check('Unknown structure left untouched', JSON.stringify(strange) === strangeBefore, true),
   check('"Dubbed" badge recognized', readVideos({ x: [box('dubbed00001',

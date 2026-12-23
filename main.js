@@ -22,6 +22,8 @@
   const REFUSED_MS = 30 * 60 * 1000; // if YouTube refuses our requests, stop for 30 minutes
   const REFUSED_KEY = 'eoy-refused-until';
 
+  const BANNER_MS = 12000;          // the "not in English" banner goes away by itself
+
   const TAG = '[English Only]';
   const LABELS = { english: 'English', other: 'not English', uncertain: 'uncertain' };
 
@@ -31,6 +33,7 @@
   let settingsArrived;
   const ready = new Promise((resolve) => { settingsArrived = resolve; });
   const known = new Map();          // video ID -> result
+  const channels = new Map();       // channel ID -> Map(video ID -> result)
   let lastPlayed = {};              // last video played, to avoid repeating ourselves
 
   // ---------- Talking to bridge.js (settings and cache) ----------
@@ -50,7 +53,7 @@
     if (type === 'start') {
       if (settings) return;
       for (const [id, result] of Object.entries(event.data.cache || {})) {
-        if (!known.has(id)) known.set(id, result);
+        if (!known.has(id)) learn(id, result);
       }
       applySettings(event.data.settings);
       if (settings.debug) console.info(`${TAG} ready, ${known.size} videos in memory`);
@@ -58,11 +61,15 @@
     } else if (type === 'detected') {
       const resolve = detections.get(event.data.key);
       if (resolve) resolve(event.data.results);
+    } else if (type === 'outdated') {
+      Ui.show('outdated', 'English Only was updated. Reload this page to use the new version.', 'Reload',
+        () => location.reload());
     } else if (type === 'settings') {
       applySettings(event.data.settings);
       console.info(`${TAG} ${settings.enabled ? 'on' : 'off'}${settings.debug ? ', debug mode' : ''}`);
     } else if (type === 'cache-cleared') {
       known.clear();
+      channels.clear();
       console.info(`${TAG} memory cleared`);
     }
   });
@@ -71,8 +78,15 @@
     console.warn(`${TAG} problem ignored (${where}), YouTube keeps working normally:`, error);
   }
 
-  function remember(id, result) {
+  function learn(id, result) {
     known.set(id, result);
+    if (!result.channelId) return;
+    if (!channels.has(result.channelId)) channels.set(result.channelId, new Map());
+    channels.get(result.channelId).set(id, result);
+  }
+
+  function remember(id, result) {
+    learn(id, result);
     send({ type: 'save', id, result });
   }
 
@@ -175,8 +189,8 @@
   function judge(info, video) {
     const isTranslated = video && video.shownTitle && info.title.trim() !== video.shownTitle.trim();
     const translated = Boolean(video && (video.dubbed || isTranslated));
-    const { verdict, reason, source } = Language.classifyVideo({ ...info, translated });
-    return { verdict, reason, source, title: info.title, autoCaptions: info.autoCaptions || [],
+    const { verdict, reason, source, language } = Language.classifyVideo({ ...info, translated });
+    return { verdict, reason, source, language, title: info.title, autoCaptions: info.autoCaptions || [],
       detected: info.detected || null, descriptionLanguage: info.descriptionLanguage || null };
   }
 
@@ -222,8 +236,25 @@
       return { verdict: 'uncertain', source: 'none', reason: `language and title unavailable (${why})`, title: null };
     }
     const result = judge(info, item);
-    remember(item.id, { ...result, complete: Boolean(info.complete) });
+    remember(item.id, { ...result, channelId: item.channelId || info.channelId, complete: Boolean(info.complete) });
     return result;
+  }
+
+  // Last word: the other videos of the channel can settle a doubt.
+  function finalize(item, result) {
+    if (item.isCollection || !item.channelId) return result;
+    const saved = known.get(item.id);
+    if (saved && !saved.channelId) learn(item.id, { ...saved, channelId: item.channelId });
+    const votes = { english: 0, other: 0 };
+    for (const [id, { verdict, source }] of channels.get(item.channelId) || []) {
+      if (id !== item.id && verdict in votes) votes[verdict] += source === 'audio' ? 2 : 1;
+    }
+    return Language.applyChannel(result, votes);
+  }
+
+  function toDecision(item, result) {
+    const isTranslated = !item.isCollection && result.title && result.title.trim() !== item.shownTitle.trim();
+    return { action: toAction(result), title: isTranslated ? result.title : null };
   }
 
   function toAction(result) {
@@ -235,7 +266,7 @@
     const actions = new Map();
     for (const video of videos) {
       const result = recall(video);
-      if (result) actions.set(video.id, toAction(result));
+      if (result) actions.set(video.id, toDecision(video, finalize(video, result)));
     }
     return actions;
   }
@@ -244,6 +275,7 @@
   // When almost everything is removed, YouTube loads more by itself, again and again.
   // After 4 poor loads, hold the answer until the user clicks "Keep looking".
 
+  let bannerTimer = null;
   let poorLoads = 0;
   let release = null;
 
@@ -259,10 +291,10 @@
     console.info(`${TAG} paused after ${MAX_POOR_LOADS} almost empty loads`);
     await new Promise((resolve) => {
       release = resolve;
-      Ui.showContinue(resetLimit);
+      Ui.show('continue', 'Few English videos around here.', 'Keep looking', resetLimit);
     });
     release = null;
-    Ui.hideContinue();
+    Ui.hide('continue');
   }
 
   // ---------- Lists ----------
@@ -294,12 +326,27 @@
     const tooLate = new Promise((resolve) => setTimeout(resolve, MAX_WAIT_MS, {
       verdict: 'uncertain', source: 'none', reason: 'not checked in time', title: null
     }));
-    const results = await Promise.all(videos.map((video) => Promise.race([decide(video), tooLate])));
+    const answers = await Promise.all(videos.map((video) => Promise.race([decide(video), tooLate])));
+    const results = videos.map((video, index) => finalize(video, answers[index]));
     report(surface, videos, results, Math.round(performance.now() - startedAt));
-    const actions = new Map(videos.map((video, index) => [video.id, toAction(results[index])]));
-    const kept = [...actions.values()].filter((action) => action !== 'remove').length;
+    const actions = new Map(videos.map((video, index) => [video.id, toDecision(video, results[index])]));
+    const kept = [...actions.values()].filter(({ action }) => action !== 'remove').length;
     await holdIfNeeded(kept, isContinuation);
     return actions;
+  }
+
+  function showLanguageBanner(language) {
+    const name = language ? ` (${Language.nameOf(language)})` : '';
+    const close = () => Ui.hide('language');
+    Ui.show('language', `This video is not in English${name}.`, 'OK', close);
+    clearTimeout(bannerTimer);
+    bannerTimer = setTimeout(close, BANNER_MS);
+  }
+
+  function handleNavigation() {
+    resetLimit();
+    lastPlayed = {};
+    Ui.hide('language');
   }
 
   async function handlePlayer(details) {
@@ -309,14 +356,16 @@
     const info = await addDetection(details);
     const previous = known.get(info.id);
 
-    const result = judge(info, null);
+    const primary = judge(info, null);
+    const result = finalize({ id: info.id, channelId: info.channelId }, primary);
     // YouTube may send the same video several times: handle it only once.
     if (info.id === lastPlayed.id && result.reason === lastPlayed.reason) return;
     lastPlayed = { id: info.id, reason: result.reason };
     // Without a spoken language, keep what we already knew.
-    if (result.source === 'audio' || !previous) {
-      remember(info.id, { ...result, complete: true });
+    if (primary.source === 'audio' || !previous) {
+      remember(info.id, { ...primary, channelId: info.channelId, complete: true });
     }
+    if (isCurrent && result.verdict === 'other' && info.id === YouTube.currentVideoId()) showLanguageBanner(result.language);
 
     console.info(`${TAG} ${isCurrent ? 'playing' : 'preview'}: "${info.title || info.id}" → ${LABELS[result.verdict]} (${result.reason})`);
     if (settings.debug && info.playingAudio && info.playingAudio !== info.originalAudio) {
@@ -330,7 +379,8 @@
     plan,
     onPlayer: (info) => ready.then(() => (settings.enabled ? handlePlayer(info) : null))
       .catch((error) => reportError('player', error)),
-    onNavigate: resetLimit,
+    onAudioRestored: () => console.info(`${TAG} dub replaced by the original audio`),
+    onNavigate: handleNavigation,
     onError: reportError
   }, BADGE);
   send({ type: 'hello' });
