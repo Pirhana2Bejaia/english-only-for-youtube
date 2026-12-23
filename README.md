@@ -45,6 +45,8 @@ une fois par vidéo inconnue, 200 par minute au maximum.
 - Une vidéo parlée en français avec un titre anglais reste visible jusqu'à ce que YouTube
   donne sa langue parlée (lecture ou aperçu). Elle est retirée les fois suivantes.
 - Une liste s'affiche après 1,5 s au plus : une vidéo pas encore vérifiée garde le badge.
+- Dans le lecteur (plein écran, fin de vidéo), seules les suggestions déjà vérifiées sont
+  montrées : le mur peut être moins rempli, ou vide.
 - Les Shorts, playlists, mix, publicités et la lecture automatique ne sont pas filtrés.
 - Les pages de chaîne, les abonnements et l'historique ne sont pas filtrés.
 - Si YouTube change sa structure, le filtrage peut s'arrêter ; la page reste normale.

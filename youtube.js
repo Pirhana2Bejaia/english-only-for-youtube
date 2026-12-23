@@ -15,7 +15,7 @@
   const SUGGESTIONS = 'suggestions';
 
   // Adresses que YouTube appelle lui-même quand on navigue ou qu'on défile.
-  const API = /^\/youtubei\/v1\/(browse|search|next|player)$/;
+  const API = /^\/youtubei\/v1\/(browse|search|next|player|get_watch)$/;
 
   // ---------- Outils de lecture ----------
 
@@ -142,6 +142,16 @@
     }
   }
 
+  // Le mur de suggestions dans le lecteur (plein écran, fin de vidéo) est rempli trop tôt pour
+  // être vérifié. On n'y garde que les vidéos déjà connues ; les autres restent dans la colonne.
+  function keepKnownOnEndScreen(data, known) {
+    walk(data, (key, value) => {
+      if (key !== 'watchNextEndScreenRenderer' || !Array.isArray(value.results)) return true;
+      value.results = value.results.filter(({ endScreenVideoRenderer: video }) => !video || known.has(video.videoId));
+      return false;
+    });
+  }
+
   // Les listes principales, et la façon dont YouTube y ajoute la suite.
   const FEEDS = {
     'browse-feedFEwhat_to_watch': { endpoint: 'browse', answer: 'onResponseReceivedActions' },
@@ -161,6 +171,50 @@
   function isContinuation(data) {
     return Object.values(FEEDS).some(({ answer }) => Array.isArray(data[answer]) &&
       data[answer].some((command) => command.appendContinuationItemsAction));
+  }
+
+  // Quand on clique sur une vidéo, YouTube reçoit [ {lecteur}, {suggestions} ] au fil de l'eau.
+  // Ce découpeur rend chaque morceau dès qu'il est complet, après l'avoir passé à rewrite(texte).
+  function createSplitter(rewrite) {
+    let base = null;        // profondeur des morceaux : 1 dans une liste, 0 sinon
+    let depth = 0;
+    let open = false;
+    let inString = false;
+    let escaped = false;
+    let piece = '';
+    function push(text) {
+      let output = '';
+      let start = 0;
+      for (let i = 0; i < text.length; i += 1) {
+        const char = text[i];
+        if (inString) {
+          if (escaped) escaped = false;
+          else if (char === '\\') escaped = true;
+          else if (char === '"') inString = false;
+        } else if (char === '"') {
+          inString = true;
+        } else if (char === '{' || char === '[') {
+          if (base === null) base = char === '[' ? 1 : 0;
+          if (depth === base && char === '{') {
+            output += text.slice(start, i);
+            start = i;
+            open = true;
+          }
+          depth += 1;
+        } else if (char === '}' || char === ']') {
+          depth -= 1;
+          if (open && depth === base) {
+            output += rewrite(piece + text.slice(start, i + 1));
+            piece = '';
+            start = i + 1;
+            open = false;
+          }
+        }
+      }
+      if (open) piece += text.slice(start); else output += text.slice(start);
+      return output;
+    }
+    return { push, end: () => piece };
   }
 
   // ---------- Vidéo en cours de lecture ----------
@@ -231,10 +285,9 @@
     // YouTube lit ses données ~25 ms après les avoir reçues : trop tôt pour vérifier les titres.
     // On lui donne donc une liste « en cours de chargement ». Quand il demande la suite,
     // on répond nous-mêmes avec la vraie liste, déjà filtrée. Aucune requête en plus.
-    function handleFirstPage(data) {
+    function handleFirstPage(data, endpoint) {
       const active = handlers.isActive();
       if (active === false) return;
-      const endpoint = { '/results': 'search', '/watch': 'next', '/': 'browse' }[location.pathname];
       const surface = endpoint && findSurface(endpoint, data);
       if (!surface) return;
       const videos = readVideos(data);
@@ -265,6 +318,7 @@
         handlers.plan({ surface, videos, isContinuation: false })   // tout est connu : pour la console
           .catch((error) => handlers.onError('première liste', error));
       }
+      if (active) keepKnownOnEndScreen(data, known);
       if (known.size) applyActions(data, known, badgeText);
     }
 
@@ -283,7 +337,8 @@
     }
     try {
       watchVariable('ytInitialData', (data) => {
-        try { handleFirstPage(data); } catch (error) { handlers.onError('première page', error); }
+        const endpoint = { '/results': 'search', '/watch': 'next', '/': 'browse' }[location.pathname];
+        try { handleFirstPage(data, endpoint); } catch (error) { handlers.onError('première page', error); }
       });
       watchVariable('ytInitialPlayerResponse', receivePlayer);
     } catch (error) {
@@ -342,6 +397,43 @@
       }
     }
 
+    // Clic sur une vidéo : la partie « lecteur » passe tout de suite, pour ne pas retarder la vidéo.
+    // Les suggestions suivent le même chemin que sur une première page.
+    function rewriteWatch(text) {
+      try {
+        const data = JSON.parse(text);
+        if (data.playerResponse) receivePlayer(data.playerResponse);
+        if (!data.watchNextResponse) return text;
+        handleFirstPage(data.watchNextResponse, 'next');
+        return JSON.stringify(data);
+      } catch (error) {
+        handlers.onError('suggestions', error);
+        return text;
+      }
+    }
+
+    async function fetchWatch(self, args) {
+      const response = await originalFetch.apply(self, args);
+      if (!response.ok || !response.body || handlers.isActive() === false) return response;
+      const splitter = createSplitter(rewriteWatch);
+      const decoder = new TextDecoder();
+      const encoder = new TextEncoder();
+      const body = response.body.pipeThrough(new TransformStream({
+        transform(chunk, controller) {
+          const text = splitter.push(decoder.decode(chunk, { stream: true }));
+          if (text) controller.enqueue(encoder.encode(text));
+        },
+        flush(controller) {
+          const rest = splitter.push(decoder.decode()) + splitter.end();
+          if (rest) controller.enqueue(encoder.encode(rest));
+        }
+      }));
+      const { status, statusText, headers, url } = response;
+      const result = new Response(body, { status, statusText, headers });
+      Object.defineProperty(result, 'url', { value: url });
+      return result;
+    }
+
     window.fetch = function (input) {
       let match = null;
       try {
@@ -350,6 +442,7 @@
         match = url.origin === location.origin && url.pathname.match(API);
       } catch (error) { /* adresse illisible : ce n'est pas pour nous */ }
       if (!match) return originalFetch.apply(this, arguments);
+      if (match[1] === 'get_watch') return fetchWatch(this, arguments);
       if (match[1] !== 'player') return fetchList(match[1], this, [...arguments]);
 
       const promise = originalFetch.apply(this, arguments);
@@ -385,5 +478,5 @@
     return data.title ? { title: data.title } : { missing: true };
   }
 
-  globalThis.EOY_YouTube = { listen, fetchOriginalTitle, currentVideoId, readVideos, readPlayer, findSurface, applyActions };
+  globalThis.EOY_YouTube = { listen, fetchOriginalTitle, currentVideoId, readVideos, readPlayer, findSurface, applyActions, createSplitter };
 })();

@@ -1,7 +1,7 @@
 // Lance tous les tests et affiche le résultat dans la page.
 
 const { classifyTitle, classifySpoken } = EOY_Language;
-const { readVideos, readPlayer, findSurface, applyActions } = EOY_YouTube;
+const { readVideos, readPlayer, findSurface, applyActions, createSplitter } = EOY_YouTube;
 let passed = 0;
 let failed = 0;
 
@@ -93,6 +93,23 @@ applyActions(untouched, new Map(), 'Non vérifiée');
 const strange = { contents: [{ videoRenderer: null }, 'texte', null, { autre: { contents: [1, 2] } }] };
 const strangeBefore = JSON.stringify(strange);
 applyActions(strange, actions, 'x');
+
+// Découpeur : quelle que soit la taille des paquets, seul le morceau « b » doit changer.
+const stream = '[{"a":"accolade } et \\" guillemet {"}\r\n,{"b":[1,{"c":"]"}]}]';
+const split = (size) => {
+  const splitter = createSplitter((text) => (JSON.parse(text).b ? '{"b":2}' : text));
+  let output = '';
+  for (let i = 0; i < stream.length; i += size) output += splitter.push(stream.slice(i, i + size));
+  return output + splitter.end();
+};
+const expectedStream = stream.replace('{"b":[1,{"c":"]"}]}', '{"b":2}');
+const single = createSplitter((text) => text.replace('1', '2'));
+
+section('Réponse reçue au fil de l\'eau', [
+  check('Paquets de 1, 3, 7 et 1000 caractères', [1, 3, 7, 1000].map((size) => split(size) === expectedStream),
+    [true, true, true, true]),
+  check('Réponse sans liste', single.push('{"a":1}') + single.end(), '{"a":2}')
+]);
 
 section('Filtrage', [
   check('Seules les vidéos anglaises et incertaines restent, dans le même ordre',
