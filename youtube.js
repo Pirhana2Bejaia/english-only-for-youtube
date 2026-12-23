@@ -370,12 +370,37 @@
       return index === -1 ? null : deferred.splice(index, 1)[0];
     }
 
+    // YouTube charge la suite quand son chargeur ENTRE dans l'écran. Si on a presque tout retiré,
+    // il n'a pas bougé, donc rien ne repart. On le cache un instant puis on le remontre :
+    // YouTube le voit « entrer » et fait lui-même sa demande habituelle.
+    let listRequests = 0;
+    const SHORT_LIST = 4;
+
+    function wakeLoader(data) {
+      if (readVideos(data).length >= SHORT_LIST) return;
+      const before = listRequests;
+      const tryAgain = (attempt) => setTimeout(() => {
+        if (listRequests !== before || attempt > 3) return;
+        const loaders = [...document.querySelectorAll('ytd-continuation-item-renderer')]
+          .filter((loader) => loader.offsetParent && !loader.closest('ytd-comments'));
+        for (const loader of loaders) loader.style.display = 'none';
+        setTimeout(() => { for (const loader of loaders) loader.style.display = ''; }, 100);
+        tryAgain(attempt + 1);
+      }, 800);
+      tryAgain(1);
+    }
+
     async function fetchList(endpoint, self, args) {
+      listRequests += 1;
       if (deferred.some((entry) => entry.endpoint === endpoint)) {
         const copy = args[0] instanceof Request ? args[0].clone() : args[0];
         try {
           const entry = await takeDeferred(endpoint, readBody(copy, args[1]));
-          if (entry) return toResponse(await entry.response);
+          if (entry) {
+            const data = await entry.response;
+            wakeLoader(data);
+            return toResponse(data);
+          }
         } catch (error) {
           handlers.onError('liste en attente', error);
         }
@@ -390,6 +415,7 @@
         const actions = await handlers.plan({ surface, videos, isContinuation: isContinuation(data) });
         if (!actions) return response;
         applyActions(data, actions, badgeText);
+        wakeLoader(data);
         return toResponse(data, response);
       } catch (error) {
         handlers.onError(endpoint, error);
@@ -460,12 +486,52 @@
     });
   }
 
-  // ---------- Titre d'origine ----------
+  // ---------- Langue parlée et titre d'origine ----------
+  // Seules requêtes ajoutées par l'extension, envoyées sans tes cookies (credentials: 'omit') :
+  // elles ne sont pas liées à ton compte et ne changent pas ton historique.
 
-  // Seule requête ajoutée par l'extension. oEmbed est l'adresse publique que les sites
-  // utilisent pour intégrer une vidéo : elle donne le titre non traduit.
-  // credentials: 'omit' = envoyée sans tes cookies, donc sans lien avec ton compte.
-  // Résultat : { title } si trouvé, { missing: true } si privée/supprimée, sinon une erreur.
+  // On ne demande que les champs utiles : ~3 Ko par vidéo au lieu de ~250 Ko.
+  const FIELDS = 'playabilityStatus(status),videoDetails(videoId,title),' +
+    'captions(playerCaptionsTracklistRenderer(captionTracks(languageCode,kind))),' +
+    'streamingData(adaptiveFormats(audioTrack,xtags))';
+
+  // YouTube exige deux numéros de version, que la page contient déjà.
+  async function readVersions() {
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const config = window.ytcfg;
+      const client = config && config.get && config.get('INNERTUBE_CLIENT_VERSION');
+      const player = config && config.get && config.get('STS');
+      if (client && player) return { client, player };
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    throw new Error('numéros de version introuvables');
+  }
+
+  // 1er choix : les informations du lecteur, avec la langue parlée ET le titre d'origine.
+  // complete = false si YouTube a répondu sans rendre la vidéo lisible (langue peut-être absente).
+  async function fetchDetails(videoId) {
+    const versions = await readVersions();
+    const response = await originalFetch.call(window,
+      `/youtubei/v1/player?prettyPrint=false&fields=${encodeURIComponent(FIELDS)}`, {
+        method: 'POST',
+        credentials: 'omit',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          context: { client: { clientName: 'WEB', clientVersion: versions.client } },
+          playbackContext: { contentPlaybackContext: { signatureTimestamp: versions.player } },
+          videoId
+        }),
+        signal: AbortSignal.timeout(5000)
+      });
+    if (!response.ok) throw new Error(`le lecteur a répondu ${response.status}`);
+    const data = await response.json();
+    const info = readPlayer(data);
+    if (!info || !info.title) throw new Error('réponse du lecteur sans titre');
+    return { ...info, complete: Boolean(data.playabilityStatus && data.playabilityStatus.status === 'OK') };
+  }
+
+  // 2e choix, si le premier échoue : oEmbed, l'adresse publique qui sert à intégrer une vidéo.
+  // Elle ne donne que le titre d'origine. { missing: true } = vidéo privée ou non intégrable.
   async function fetchOriginalTitle(videoId) {
     const target = encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`);
     const response = await originalFetch.call(window, `/oembed?format=json&url=${target}`, {
@@ -478,5 +544,5 @@
     return data.title ? { title: data.title } : { missing: true };
   }
 
-  globalThis.EOY_YouTube = { listen, fetchOriginalTitle, currentVideoId, readVideos, readPlayer, findSurface, applyActions, createSplitter };
+  globalThis.EOY_YouTube = { listen, fetchDetails, fetchOriginalTitle, currentVideoId, readVideos, readPlayer, findSurface, applyActions, createSplitter };
 })();

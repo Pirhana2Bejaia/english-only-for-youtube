@@ -58,6 +58,9 @@ const TITLE_CASES = {
     ['Derniers réglages avant la retraite de Jake Paul.', ['other']],
     ['the art of becoming disgustingly locked in (even if you\'re a lazy student)', ['english']],
     ['40 INCONNUS essaient de nous impressionner (ft Seb Sofyan)', ['other']],
+    ['Quel iPhone acheter en 2027 ?', ['other']],
+    ['ANYME VS GMK 😱😡!! IL CONDUIT MA M5 de 800 CHEVAUX 😱😱', ['other']],
+    ['Return My Serve, Win £100 [London]', ['english', 'uncertain']],
     ['BEST OF 2026', ['uncertain']],
     ['Xu Xin at 17', ['uncertain']],
     ['TABLETENNIS YELLOW CARDS COMPILATION #19', ['uncertain']]
@@ -99,7 +102,20 @@ const SPOKEN_CASES = [
   [{ originalAudio: 'ko', autoCaptions: ['ko'] }, 'other'],
   [{ originalAudio: 'fr-FR', autoCaptions: ['en', 'fr'] }, 'other'],
   [{ originalAudio: 'en', autoCaptions: ['fr', 'en'] }, 'english'],
-  [{ originalAudio: 'fr', autoCaptions: ['en'] }, 'uncertain'],
+  [{ originalAudio: 'fr-FR', autoCaptions: ['en'] }, 'other'],
+  [{ originalAudio: 'en-US', autoCaptions: ['fr-FR', 'es-US'] }, 'english'],
   [{ originalAudio: null, autoCaptions: ['en', 'fr'] }, 'uncertain'],
   [{ originalAudio: null, autoCaptions: [] }, 'uncertain']
+];
+
+// Décision finale : [titre, piste d'origine, sous-titres automatiques, réponse, preuve attendue].
+const VIDEO_CASES = [
+  ['BEST OF 2026', null, ['fr'], 'other', 'audio'],
+  ['Highlights', null, ['en'], 'english', 'audio'],
+  ['Do The French Watch French Cinema? | Easy French 219', null, ['fr'], 'other', 'audio'],
+  ['21 recettes rapides pour une délicieuse soirée', null, ['en'], 'other', 'titre'],
+  ["Le Défilé L'Oréal Paris 2026 - Paris Fashion Week", 'en-US', ['fr-FR', 'en'], 'english', 'audio'],
+  ['Quel iPhone acheter en 2027 ?', null, [], 'other', 'titre'],
+  ['How to learn a language in 3 months', null, [], 'english', 'titre'],
+  ['Xu Xin at 17', null, [], 'uncertain', 'titre']
 ];

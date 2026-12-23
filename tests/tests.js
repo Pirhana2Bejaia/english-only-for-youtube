@@ -1,6 +1,6 @@
 // Lance tous les tests et affiche le résultat dans la page.
 
-const { classifyTitle, classifySpoken } = EOY_Language;
+const { classifyTitle, classifySpoken, classifyVideo } = EOY_Language;
 const { readVideos, readPlayer, findSurface, applyActions, createSplitter } = EOY_YouTube;
 let passed = 0;
 let failed = 0;
@@ -34,6 +34,12 @@ section('Titres traduits par YouTube', TRANSLATED_CASES.map(([title, accepted]) 
 section('Langue parlée', SPOKEN_CASES.map(([input, expected]) => {
   const { verdict, reason } = classifySpoken(input);
   return [verdict === expected, JSON.stringify(input), verdict, reason];
+}));
+
+section('Décision finale (audio + titre)', VIDEO_CASES.map(([title, originalAudio, autoCaptions, verdict, source]) => {
+  const result = classifyVideo({ title, translated: false, originalAudio, autoCaptions });
+  return [result.verdict === verdict && result.source === source,
+    `${title} [${originalAudio || '-'} / ${autoCaptions.join(', ') || '-'}]`, result.verdict, result.reason];
 }));
 
 // Fausses réponses YouTube, réduites à l'essentiel (format relevé le 23/12/2026).

@@ -88,7 +88,8 @@
     réagit réagis réaction raconte explique expliqué secret secrets débat enquête reportage émission santé argent
     apprendre comprendre meurtre guerre école travail nuit semaine mois année années petite petits grande
     vulgarisation scientifique bêtisier astuces remplacé téléphone personnes répondent pires cours voyage japon chine espagne commencer
-    seule seul moi parfait nourriture inconnu inconnus essaie essaient rediffusion partie horreur`.split(/\s+/));
+    seule seul moi parfait nourriture inconnu inconnus essaie essaient rediffusion partie horreur
+    quel quelle quels quelles acheter conduit conduire chevaux voiture voitures famille frérot`.split(/\s+/));
 
   // Beaucoup de mots en -ing sont anglais, sauf ceux que le français a empruntés.
   const BORROWED_ING = new Set(`gaming shopping camping parking marketing streaming training casting coaching meeting
@@ -214,25 +215,35 @@
 
   // Analyse la langue PARLÉE, à partir de deux indices fournis par YouTube :
   //   originalAudio = langue de la piste audio d'origine (existe si la vidéo est doublée)
-  //   autoCaptions  = langues des sous-titres automatiques (une vidéo doublée en a plusieurs)
+  //   autoCaptions  = langues des sous-titres automatiques
+  // La piste d'origine l'emporte toujours : sur une vidéo doublée, les sous-titres
+  // automatiques peuvent n'exister que pour un doublage.
   function classifySpoken({ originalAudio, autoCaptions }) {
-    const captions = autoCaptions || [];
-    const hasEnglish = captions.some(isEnglishCode);
-    const hasOther = captions.some((code) => !isEnglishCode(code));
-
     if (originalAudio) {
-      const english = isEnglishCode(originalAudio);
-      if (captions.length && !(english ? hasEnglish : hasOther)) {
-        return answer('uncertain',
-          `indices contradictoires (piste ${originalAudio}, sous-titres auto ${captions.join(', ')})`);
-      }
-      return answer(english ? 'english' : 'other', `piste audio d'origine : ${originalAudio}`, originalAudio);
+      return answer(isEnglishCode(originalAudio) ? 'english' : 'other',
+        `piste audio d'origine : ${originalAudio}`, originalAudio);
     }
+    const captions = autoCaptions || [];
     if (!captions.length) return answer('uncertain', 'YouTube ne donne pas la langue parlée');
     const reason = `sous-titres automatiques : ${captions.join(', ')}`;
-    if (hasEnglish && hasOther) return answer('uncertain', reason);
-    return answer(hasEnglish ? 'english' : 'other', reason, captions[0]);
+    const english = captions.filter(isEnglishCode).length;
+    if (english && english < captions.length) return answer('uncertain', reason);
+    return answer(english ? 'english' : 'other', reason, captions[0]);
   }
 
-  globalThis.EOY_Language = { classifyTitle, classifySpoken, isEnglishCode };
+  // Décision finale : la langue parlée d'abord, le titre d'origine ensuite.
+  // source = 'audio' ou 'titre' : ce qui a permis de décider.
+  function classifyVideo({ title, translated, originalAudio, autoCaptions }) {
+    const spoken = classifySpoken({ originalAudio, autoCaptions });
+    const written = classifyTitle(title, translated);
+    // Une recette sans paroles peut avoir des sous-titres « en » : un titre clairement
+    // français est alors plus fiable. Une piste d'origine anglaise, elle, est respectée.
+    if (!originalAudio && spoken.verdict === 'english' && written.verdict === 'other') {
+      return { ...written, reason: `${written.reason}, malgré les ${spoken.reason}`, source: 'titre' };
+    }
+    if (spoken.verdict !== 'uncertain') return { ...spoken, source: 'audio' };
+    return { ...written, source: 'titre' };
+  }
+
+  globalThis.EOY_Language = { classifyTitle, classifySpoken, classifyVideo };
 })();

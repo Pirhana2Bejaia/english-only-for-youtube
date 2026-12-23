@@ -34,17 +34,26 @@ Ouvre `tests/tests.html` dans le navigateur. Pour ajouter un titre, modifie `tes
 | `bridge.js` | Réglages et mémoire |
 | `popup/` | Panneau de l'icône |
 
+## Comment la langue est trouvée
+
+1. **Langue parlée**, demandée à YouTube avant l'affichage : piste audio d'origine,
+   sinon sous-titres automatiques.
+2. **Titre d'origine**, si YouTube ne donne pas la langue (vidéo sans paroles, par exemple).
+3. Toujours un doute : la vidéo est gardée avec le badge « Non vérifiée ».
+
 ## Vie privée
 
 Pas de serveur ni de collecte. La mémoire (3 000 vidéos au plus) reste sur ton ordinateur.
-Seule requête ajoutée : le titre d'origine, demandé à YouTube (oEmbed) sans cookies,
-une fois par vidéo inconnue, 200 par minute au maximum.
+Seule requête ajoutée : la langue et le titre d'origine, demandés à YouTube sans cookies
+(environ 3 Ko), une fois par vidéo inconnue, 200 par minute au maximum. Si cette demande
+échoue, l'extension demande seulement le titre (oEmbed).
 
 ## Limites connues
 
-- Une vidéo parlée en français avec un titre anglais reste visible jusqu'à ce que YouTube
-  donne sa langue parlée (lecture ou aperçu). Elle est retirée les fois suivantes.
-- Une liste s'affiche après 1,5 s au plus : une vidéo pas encore vérifiée garde le badge.
+- La langue parlée vient d'une adresse interne de YouTube, non documentée : elle peut changer.
+  L'extension se rabat alors sur le titre, moins fiable.
+- YouTube se trompe parfois de langue, surtout pour la musique et les vidéos sans paroles.
+- Une liste s'affiche après 4 s au plus : une vidéo pas encore vérifiée garde le badge.
 - Dans le lecteur (plein écran, fin de vidéo), seules les suggestions déjà vérifiées sont
   montrées : le mur peut être moins rempli, ou vide.
 - Les Shorts, playlists, mix, publicités et la lecture automatique ne sont pas filtrés.

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "English Only for YouTube",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Pour apprendre l'anglais : YouTube ne montre que des vidéos en anglais.",
   "minimum_chrome_version": "111",
   "permissions": ["storage"],

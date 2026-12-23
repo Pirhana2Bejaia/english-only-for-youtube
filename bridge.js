@@ -8,7 +8,8 @@
 
   const DEFAULTS = { enabled: true, debug: false };
   const MAX_VIDEOS = 3000;                       // taille maximale de la mémoire
-  const TITLE_LIFETIME = 30 * 24 * 3600 * 1000;  // un résultat « titre » expire après 30 jours
+  // Sans langue parlée, on redemande après 3 jours : YouTube ajoute parfois les sous-titres plus tard.
+  const TITLE_LIFETIME = 3 * 24 * 3600 * 1000;
   const VERDICTS = ['english', 'other', 'uncertain'];
 
   let pending = {};
@@ -27,7 +28,8 @@
     const now = Date.now();
     const cache = {};
     for (const [id, result] of Object.entries(stored.cache || {})) {
-      if (result.source === 'audio' || now - result.time < TITLE_LIFETIME) cache[id] = result;
+      const isFinal = result.source === 'audio' && result.verdict !== 'uncertain';
+      if (isFinal || (result.complete && now - result.time < TITLE_LIFETIME)) cache[id] = result;
     }
     send({ type: 'start', settings: { ...DEFAULTS, ...stored.settings }, cache });
   }
@@ -51,11 +53,14 @@
   function save(id, result) {
     // On vérifie ce qui vient de la page avant de l'enregistrer.
     if (!/^[\w-]{11}$/.test(id) || !result || !VERDICTS.includes(result.verdict)) return;
+    if (!result.complete) return;   // réponse partielle : valable pour cette page seulement
     pending[id] = {
       verdict: result.verdict,
       source: result.source === 'audio' ? 'audio' : 'titre',
       reason: String(result.reason || '').slice(0, 200),
       title: result.title ? String(result.title).slice(0, 200) : null,
+      autoCaptions: (Array.isArray(result.autoCaptions) ? result.autoCaptions : []).slice(0, 30).map(String),
+      complete: true,
       time: Date.now()
     };
     if (saveTimer) return;
