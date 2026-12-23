@@ -1,15 +1,15 @@
-// language.js — Devine la langue. Ce fichier ne connaît RIEN de YouTube.
+// language.js — Guesses the language. This file knows NOTHING about YouTube.
 //
-// Trois réponses possibles :
-//   "english"   = anglais
-//   "other"     = pas anglais
-//   "uncertain" = on ne sait pas (on préfère le dire plutôt que de se tromper)
+// Three possible answers:
+//   "english"   = English
+//   "other"     = not English
+//   "uncertain" = we do not know (better to say so than to be wrong)
 
 (function () {
   'use strict';
 
-  // Petits mots très fréquents dans chaque langue. Un mot présent dans plusieurs
-  // langues compte moins : « on » existe en anglais ET en français.
+  // Small, very frequent words of each language. A word shared by several
+  // languages counts less: "on" exists in English AND in French.
   const COMMON_WORDS = {
     en: `the and of to in is are was were be been it its it's this that these those with for from
       you your i i'm my me we our us they their them he his she her what when where why how who which
@@ -65,8 +65,8 @@
       meu mea dar sau dacă foarte niciodată totul toți lume viață zi ani nou`
   };
 
-  // Mots anglais courants dans les titres, mais qu'on croise aussi ailleurs :
-  // ils comptent moitié moins.
+  // English words that are common in titles, but also seen in other languages:
+  // they count half as much.
   const ENGLISH_TITLE_WORDS = new Set(`win wins won hit eat eating ate beat lose lost survive escape leave keep
     keeps spend spent hunted ranked built drive drove earth city house home school car money food girls trip travel
     together target grocery store professional athlete deadliest strictest craziest scariest happened morning night
@@ -79,7 +79,7 @@
     against season round finally reacts reaction explained visit music nature peaceful calming movie works summary
     spain germany italy japan french german spanish japanese chinese`.split(/\s+/));
 
-  // Mots français courants dans les titres, en plus des petits mots.
+  // French words that are common in titles, on top of the small words.
   const FRENCH_TITLE_WORDS = new Set(`deux trois quatre cinq six sept huit neuf dix crée créer créé créent découvre
     découvrent découvrir découverte teste testé testent tester piège pièges piégé fin mot mots oublié complet complète
     bon bonne bonnes prof extrait recette recettes facile rapide humour parisien parisiens parisienne joueur joueurs
@@ -91,15 +91,15 @@
     seule seul moi parfait nourriture inconnu inconnus essaie essaient rediffusion partie horreur
     quel quelle quels quelles acheter conduit conduire chevaux voiture voitures famille frérot`.split(/\s+/));
 
-  // Beaucoup de mots en -ing sont anglais, sauf ceux que le français a empruntés.
+  // Many words in -ing are English, except the ones French has borrowed.
   const BORROWED_ING = new Set(`gaming shopping camping parking marketing streaming training casting coaching meeting
     building planning unboxing footing jogging brushing dressing ring king string boeing beijing trading bowling
     boxing karting living timing lifting stretching`.split(/\s+/));
 
-  // « Paris vlog in French » : le titre est anglais, mais il annonce une autre langue parlée.
+  // "Paris vlog in French": the title is English, but it announces another spoken language.
   const OTHER_LANGUAGE_NOTICE = /\b(?:in|speaking|speak) (?:french|spanish|german|italian|portuguese|arabic|hindi|japanese|korean|chinese|russian|turkish|dutch|polish)\b|\b(?:vostfr|vost|eng(?:lish)? subs?|english subtitles)\b/i;
 
-  // Lettres qui trahissent une langue autre que l'anglais, même sans petit mot connu.
+  // Letters that give away a language other than English, even without a known word.
   const TELLTALE_LETTERS = [
     [/[¿¡ñ]/i, 'es'], [/[ãõ]/i, 'pt'], [/ß/i, 'de'], [/[ğş]|ı/i, 'tr'],
     [/[łżźśćąę]/i, 'pl'], [/[șță]/i, 'ro'], [/å/i, 'sv'],
@@ -107,17 +107,17 @@
   ];
   const FRENCH_LETTERS = /[éèêëàâîïôùûçœ]/i;
 
-  // Mots accentués courants dans les titres anglais : ils ne prouvent rien.
+  // Accented words that are common in English titles: they prove nothing.
   const NEUTRAL_WORDS = new Set(['pokémon', 'beyoncé', 'café', 'cafés', 'cliché', 'fiancé',
     'fiancée', 'résumé', 'déjà', 'décor', 'naïve', 'rosé', 'touché', 'exposé', 'façade', "d'or"]);
 
   const LANGUAGE_NAMES = {
-    en: 'anglais', fr: 'français', es: 'espagnol', pt: 'portugais', it: 'italien', de: 'allemand',
-    nl: 'néerlandais', pl: 'polonais', tr: 'turc', id: 'indonésien', sv: 'suédois', ro: 'roumain',
-    vi: 'vietnamien'
+    en: 'English', fr: 'French', es: 'Spanish', pt: 'Portuguese', it: 'Italian', de: 'German',
+    nl: 'Dutch', pl: 'Polish', tr: 'Turkish', id: 'Indonesian', sv: 'Swedish', ro: 'Romanian',
+    vi: 'Vietnamese'
   };
 
-  // Transforme les listes ci-dessus en index : mot -> langues qui l'utilisent.
+  // Turns the lists above into an index: word -> languages that use it.
   const WORD_INDEX = new Map();
   for (const lang of Object.keys(COMMON_WORDS)) {
     for (const word of new Set(COMMON_WORDS[lang].split(/\s+/).filter(Boolean))) {
@@ -126,13 +126,13 @@
     }
   }
 
-  // Enlève ce qui n'aide pas : liens, #mots, @noms et invités « (ft Untel) ».
+  // Removes what does not help: links, #tags, @names and guests such as "(ft Someone)".
   function cleanTitle(title) {
     return String(title || '')
       .normalize('NFC')
       .replace(/https?:\/\/\S+/gi, ' ')
       .replace(/[#@][\p{L}\p{N}_.]+/gu, ' ')
-      .replace(/\bUS\b/g, ' ')   // « US Open » n'est pas le mot anglais « us »
+      .replace(/\bUS\b/g, ' ')   // "US Open" is not the English word "us"
       .replace(/[([](?:ft|feat|avec|with)\b[^)\]]*[)\]]/giu, ' ')
       .replace(/[’‘ʼ]/g, "'");
   }
@@ -141,31 +141,31 @@
     return (text.toLocaleLowerCase('en').match(/\p{L}+(?:['-]\p{L}+)*/gu)) || [];
   }
 
-  // « l'anglais » n'est pas dans la liste, mais « l' » est un indice de français ou d'italien.
+  // "l'anglais" is not in the list, but "l'" hints at French or Italian.
   const FRENCH_ELISION = /^(?:l|d|j|m|t|s|n|c|qu|jusqu|lorsqu|puisqu)'\p{L}{2,}/u;
 
   function answer(verdict, reason, language) {
     return { verdict, reason, language: language || null };
   }
 
-  // Analyse un titre d'ORIGINE (pas un titre traduit par YouTube).
-  // translated = true si YouTube affiche une autre version du titre : l'original n'est donc
-  // probablement pas dans la langue de l'interface, et on demande un peu moins d'indices.
+  // Analyses an ORIGINAL title (not one translated by YouTube).
+  // translated = true if YouTube shows another version of the title: the original is then
+  // probably not in the interface language, so slightly less evidence is required.
   function classifyTitle(title, translated = false) {
     const text = cleanTitle(title);
     const letters = text.match(/\p{L}/gu) || [];
-    if (letters.length === 0) return answer('uncertain', 'aucun mot dans le titre');
+    if (letters.length === 0) return answer('uncertain', 'no words in the title');
 
-    // 1. Alphabet : le cyrillique, l'arabe, le japonais, etc. ne sont pas de l'anglais.
+    // 1. Alphabet: Cyrillic, Arabic, Japanese, etc. are not English.
     const latin = text.match(/\p{Script=Latin}/gu) || [];
     const foreignShare = 1 - latin.length / letters.length;
-    if (foreignShare >= 0.5) return answer('other', 'alphabet non latin');
-    if (foreignShare > 0) return answer('uncertain', 'plusieurs alphabets mélangés');
+    if (foreignShare >= 0.5) return answer('other', 'non-Latin alphabet');
+    if (foreignShare > 0) return answer('uncertain', 'mixed alphabets');
 
-    // 2. Petits mots : chaque langue marque des points.
+    // 2. Small words: each language scores points.
     const words = splitWords(text);
     const score = {};
-    const hits = {};   // nombre de vrais mots reconnus par langue (les accents ne comptent pas)
+    const hits = {};   // number of real words recognized per language (accents do not count)
     const add = (lang, points) => { score[lang] = (score[lang] || 0) + points; };
     const addWord = (lang, points) => { add(lang, points); hits[lang] = (hits[lang] || 0) + 1; };
     let accentPoints = 0;
@@ -193,56 +193,56 @@
     const [otherLang, other] = Object.entries(score)
       .filter(([lang]) => lang !== 'en')
       .sort((a, b) => b[1] - a[1])[0] || [null, 0];
-    const details = `anglais ${english.toFixed(1)} / ` +
-      `${otherLang ? LANGUAGE_NAMES[otherLang] : 'autre'} ${other.toFixed(1)}`;
+    const details = `English ${english.toFixed(1)} / ` +
+      `${otherLang ? LANGUAGE_NAMES[otherLang] : 'other'} ${other.toFixed(1)}`;
 
-    // 3. Décision. Il faut assez d'indices ET un écart net. Pour retirer une vidéo, il faut en plus
-    // deux vrais mots : « Mbappé Dembélé Highlights » a des accents, mais n'est pas forcément français.
+    // 3. Decision. It takes enough evidence AND a clear gap. Removing a video also takes
+    // two real words: "Mbappé Dembélé Highlights" has accents, but is not necessarily French.
     if (other >= 1.4 && other >= english * 2 && hits[otherLang] >= 2) {
-      return answer('other', `titre ${LANGUAGE_NAMES[otherLang]} (${details})`, otherLang);
+      return answer('other', `${LANGUAGE_NAMES[otherLang]} title (${details})`, otherLang);
     }
-    if (OTHER_LANGUAGE_NOTICE.test(text)) return answer('uncertain', 'le titre annonce une autre langue');
-    if (words.length < 4) return answer('uncertain', `titre trop court (${details})`);
+    if (OTHER_LANGUAGE_NOTICE.test(text)) return answer('uncertain', 'the title announces another language');
+    if (words.length < 4) return answer('uncertain', `title too short (${details})`);
     if (english >= (translated ? 1 : 1.8) && english >= other * 2.5) {
-      return answer('english', `titre anglais${translated ? ' traduit par YouTube' : ''} (${details})`, 'en');
+      return answer('english', `English title${translated ? ' translated by YouTube' : ''} (${details})`, 'en');
     }
-    return answer('uncertain', `titre ambigu (${details})`);
+    return answer('uncertain', `ambiguous title (${details})`);
   }
 
   function isEnglishCode(code) {
     return /^en(?:-|$)/i.test(code || '');
   }
 
-  // Analyse la langue PARLÉE, à partir de deux indices fournis par YouTube :
-  //   originalAudio = langue de la piste audio d'origine (existe si la vidéo est doublée)
-  //   autoCaptions  = langues des sous-titres automatiques
-  // La piste d'origine l'emporte toujours : sur une vidéo doublée, les sous-titres
-  // automatiques peuvent n'exister que pour un doublage.
+  // Analyses the SPOKEN language, from two clues given by YouTube:
+  //   originalAudio = language of the original audio track (exists if the video is dubbed)
+  //   autoCaptions  = languages of the automatic captions
+  // The original track always wins: on a dubbed video, the automatic captions
+  // may only exist for a dub.
   function classifySpoken({ originalAudio, autoCaptions }) {
     if (originalAudio) {
       return answer(isEnglishCode(originalAudio) ? 'english' : 'other',
-        `piste audio d'origine : ${originalAudio}`, originalAudio);
+        `original audio track: ${originalAudio}`, originalAudio);
     }
     const captions = autoCaptions || [];
-    if (!captions.length) return answer('uncertain', 'YouTube ne donne pas la langue parlée');
-    const reason = `sous-titres automatiques : ${captions.join(', ')}`;
+    if (!captions.length) return answer('uncertain', 'YouTube does not give the spoken language');
+    const reason = `automatic captions: ${captions.join(', ')}`;
     const english = captions.filter(isEnglishCode).length;
     if (english && english < captions.length) return answer('uncertain', reason);
     return answer(english ? 'english' : 'other', reason, captions[0]);
   }
 
-  // Décision finale : la langue parlée d'abord, le titre d'origine ensuite.
-  // source = 'audio' ou 'titre' : ce qui a permis de décider.
+  // Final decision: the spoken language first, then the original title.
+  // source = 'audio' or 'title': what the decision is based on.
   function classifyVideo({ title, translated, originalAudio, autoCaptions }) {
     const spoken = classifySpoken({ originalAudio, autoCaptions });
     const written = classifyTitle(title, translated);
-    // Une recette sans paroles peut avoir des sous-titres « en » : un titre clairement
-    // français est alors plus fiable. Une piste d'origine anglaise, elle, est respectée.
+    // A recipe without speech may have "en" captions: a clearly French title is then
+    // more reliable. An English original track, however, is always respected.
     if (!originalAudio && spoken.verdict === 'english' && written.verdict === 'other') {
-      return { ...written, reason: `${written.reason}, malgré les ${spoken.reason}`, source: 'titre' };
+      return { ...written, reason: `${written.reason}, despite ${spoken.reason}`, source: 'title' };
     }
     if (spoken.verdict !== 'uncertain') return { ...spoken, source: 'audio' };
-    return { ...written, source: 'titre' };
+    return { ...written, source: 'title' };
   }
 
   globalThis.EOY_Language = { classifyTitle, classifySpoken, classifyVideo };

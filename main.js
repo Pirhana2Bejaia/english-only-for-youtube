@@ -1,36 +1,43 @@
-// main.js — Le chef d'orchestre : reçoit les listes de vidéos et décide quoi retirer.
+// main.js — The conductor: receives the video lists and decides what to remove.
 
 (function () {
   'use strict';
 
   const Language = globalThis.EOY_Language;
   const YouTube = globalThis.EOY_YouTube;
-  // Évite que nos variables traînent dans la page de YouTube.
+  // Do not leave our variables lying around in the YouTube page.
   delete globalThis.EOY_Language;
   delete globalThis.EOY_YouTube;
   const Ui = globalThis.EOY_Ui;
   delete globalThis.EOY_Ui;
 
-  const PARALLEL_REQUESTS = 8;      // titres demandés en même temps
-  const MAX_PER_MINUTE = 200;       // plafond de demandes par minute
-  const MAX_WAIT_MS = 4000;         // attente maximale avant d'afficher une liste (en général < 1 s)
-  const POOR_LOAD = 4;              // moins de 4 vidéos gardées = chargement « pauvre »
-  const MAX_POOR_LOADS = 4;         // après 4 chargements pauvres de suite, on demande
-  const MAX_ERRORS = 5;             // après 5 erreurs de suite...
-  const PAUSE_MS = 5 * 60 * 1000;   // ...on arrête de demander pendant 5 minutes
+  const PARALLEL_REQUESTS = 8;      // videos checked at the same time
+  const MAX_PER_MINUTE = 200;       // maximum requests per minute
+  const MAX_WAIT_MS = 4000;         // longest wait before showing a list (usually < 1 s)
+  const POOR_LOAD = 4;              // fewer than 4 videos kept = a "poor" load
+  const MAX_POOR_LOADS = 4;         // after 4 poor loads in a row, ask the user
+  const MAX_ERRORS = 5;             // after about 5 errors...    
+  const PAUSE_MS = 5 * 60 * 1000;   // ...stop asking for 5 minutes
+  const REFUSED_MS = 30 * 60 * 1000; // if YouTube refuses our requests, stop for 30 minutes
+  const REFUSED_KEY = 'eoy-refused-until';
 
   const TAG = '[English Only]';
-  const LABELS = { english: 'anglais', other: 'pas anglais', uncertain: 'incertain' };
+  const LABELS = { english: 'English', other: 'not English', uncertain: 'uncertain' };
 
-  const BADGE = 'Non vérifiée';
+  const BADGE = 'Unverified';
 
-  let settings = null;              // inconnus tant que bridge.js n'a pas répondu
+  let settings = null;              // unknown until bridge.js has answered
   let settingsArrived;
   const ready = new Promise((resolve) => { settingsArrived = resolve; });
-  const known = new Map();          // identifiant de vidéo -> résultat
-  let lastPlayed = {};              // dernière vidéo lue, pour ne pas se répéter
+  const known = new Map();          // video ID -> result
+  let lastPlayed = {};              // last video played, to avoid repeating ourselves
 
-  // ---------- Dialogue avec bridge.js (réglages et cache) ----------
+  // ---------- Talking to bridge.js (settings and cache) ----------
+
+  function applySettings(newSettings) {
+    settings = newSettings;
+    YouTube.hideShorts(settings.enabled && settings.hideShorts);
+  }
 
   function send(message) {
     window.postMessage({ eoy: 'to-bridge', ...message }, location.origin);
@@ -44,20 +51,20 @@
       for (const [id, result] of Object.entries(event.data.cache || {})) {
         if (!known.has(id)) known.set(id, result);
       }
-      settings = event.data.settings;
-      if (settings.debug) console.info(`${TAG} prêt, ${known.size} vidéos en mémoire`);
+      applySettings(event.data.settings);
+      if (settings.debug) console.info(`${TAG} ready, ${known.size} videos in memory`);
       settingsArrived();
     } else if (type === 'settings') {
-      settings = event.data.settings;
-      console.info(`${TAG} ${settings.enabled ? 'activé' : 'désactivé'}${settings.debug ? ', mode debug' : ''}`);
+      applySettings(event.data.settings);
+      console.info(`${TAG} ${settings.enabled ? 'on' : 'off'}${settings.debug ? ', debug mode' : ''}`);
     } else if (type === 'cache-cleared') {
       known.clear();
-      console.info(`${TAG} mémoire vidée`);
+      console.info(`${TAG} memory cleared`);
     }
   });
 
   function reportError(where, error) {
-    console.warn(`${TAG} problème ignoré (${where}), YouTube continue normalement :`, error);
+    console.warn(`${TAG} problem ignored (${where}), YouTube keeps working normally:`, error);
   }
 
   function remember(id, result) {
@@ -65,15 +72,27 @@
     send({ type: 'save', id, result });
   }
 
-  // ---------- Demande de la langue et du titre, avec limites ----------
+  // ---------- Asking for the language and title, within limits ----------
 
   const queue = [];
   const requestTimes = [];
-  const inProgress = new Map();     // évite de demander deux fois la même vidéo
+  const inProgress = new Map();     // avoids asking twice for the same video
   let running = 0;
-  // Un compteur d'erreurs par source : si l'une est en panne, l'autre continue.
+  // The refusal is remembered for this tab, so that reloading the page does not start again.
+  function readRefusal() {
+    try { return Number(sessionStorage.getItem(REFUSED_KEY)) || 0; } catch (error) { return 0; }
+  }
+
+  function pauseAfterRefusal(source) {
+    if (Date.now() < source.pausedUntil) return;   // several answers arrive together: say it once
+    source.pausedUntil = Date.now() + REFUSED_MS;
+    try { sessionStorage.setItem(REFUSED_KEY, source.pausedUntil); } catch (error) { /* this page only */ }
+    console.info(`${TAG} YouTube refuses more language checks for now: using titles only for 30 minutes`);
+  }
+
+  // One error counter per source: if one is down, the other keeps going.
   const sources = [
-    { ask: YouTube.fetchDetails, errors: 0, pausedUntil: 0 },
+    { ask: YouTube.fetchDetails, errors: 0, pausedUntil: readRefusal() },
     { ask: YouTube.fetchOriginalTitle, errors: 0, pausedUntil: 0 }
   ];
 
@@ -100,14 +119,15 @@
       requestTimes.push(Date.now());
       try {
         const result = await source.ask(id);
-        source.errors = 0;
+        source.errors = Math.max(0, source.errors - 1);
         return result;
       } catch (error) {
+        if (error.refused) { pauseAfterRefusal(source); continue; }
         source.errors += 1;
         if (source.errors >= MAX_ERRORS) {
           source.errors = 0;
           source.pausedUntil = Date.now() + PAUSE_MS;
-          reportError('trop d\'erreurs, pause de 5 minutes', error);
+          reportError('too many errors, pausing for 5 minutes', error);
         }
       }
     }
@@ -122,7 +142,7 @@
     }
   }
 
-  // ---------- Décision ----------
+  // ---------- Decision ----------
 
   function judge(info, video) {
     const translated = Boolean(video && (video.dubbed || info.title !== video.shownTitle));
@@ -130,8 +150,8 @@
     return { verdict, reason, source, title: info.title };
   }
 
-  // Un résultat « audio » est définitif. Un résultat « titre » est recalculé à chaque fois :
-  // si language.js s'améliore, la mémoire en profite.
+  // An "audio" result is final. A "title" result is computed again every time:
+  // when language.js improves, the memory benefits too.
   function recall(video) {
     const cached = known.get(video.id);
     if (!cached) return null;
@@ -144,14 +164,14 @@
     if (cached) return cached;
 
     const info = await askDetails(video.id);
-    // La vidéo a pu être lue pendant l'attente : ce résultat est aussi bon.
+    // The video may have been played while we waited: that result is just as good.
     const meanwhile = recall(video);
     if (meanwhile) return meanwhile;
 
     if (!info.title) {
-      const why = info.missing ? 'vidéo privée ou non intégrable'
-        : info.skipped ? 'limite de requêtes atteinte' : 'pas de réponse';
-      return { verdict: 'uncertain', source: 'aucune', reason: `langue et titre indisponibles (${why})`, title: null };
+      const why = info.missing ? 'private or non-embeddable video'
+        : info.skipped ? 'request limit reached' : 'no answer';
+      return { verdict: 'uncertain', source: 'none', reason: `language and title unavailable (${why})`, title: null };
     }
     const result = judge(info, video);
     remember(video.id, { ...result, autoCaptions: info.autoCaptions || [], complete: Boolean(info.complete) });
@@ -171,9 +191,9 @@
     return actions;
   }
 
-  // ---------- Limite de chargement ----------
-  // Quand presque tout est retiré, YouTube recharge la suite tout seul, encore et encore.
-  // Après 4 chargements pauvres, on retient la réponse jusqu'à un clic sur « Continuer ».
+  // ---------- Loading limit ----------
+  // When almost everything is removed, YouTube loads more by itself, again and again.
+  // After 4 poor loads, hold the answer until the user clicks "Keep looking".
 
   let poorLoads = 0;
   let release = null;
@@ -187,7 +207,7 @@
     if (!isContinuation) return;
     poorLoads = kept < POOR_LOAD ? poorLoads + 1 : 0;
     if (poorLoads < MAX_POOR_LOADS) return;
-    console.info(`${TAG} pause après ${MAX_POOR_LOADS} chargements presque vides`);
+    console.info(`${TAG} paused after ${MAX_POOR_LOADS} almost empty loads`);
     await new Promise((resolve) => {
       release = resolve;
       Ui.showContinue(resetLimit);
@@ -196,23 +216,23 @@
     Ui.hideContinue();
   }
 
-  // ---------- Listes ----------
+  // ---------- Lists ----------
 
   function report(surface, videos, results, duration) {
     const count = (verdict) => results.filter((result) => result.verdict === verdict).length;
-    console.info(`${TAG} ${surface} : ${videos.length} vidéos → ${count('english')} gardées, ` +
-      `${count('uncertain')} avec badge, ${count('other')} retirées (${duration} ms)`);
+    console.info(`${TAG} ${surface}: ${videos.length} videos → ${count('english')} kept, ` +
+      `${count('uncertain')} with badge, ${count('other')} removed (${duration} ms)`);
     if (!settings.debug) return;
-    const labels = { remove: 'retirée', badge: 'gardée + badge', keep: 'gardée' };
+    const labels = { remove: 'removed', badge: 'kept + badge', keep: 'kept' };
     console.table(videos.map((video, index) => {
       const result = results[index];
       return {
-        "titre d'origine": result.title || '?',
-        'titre affiché': result.title === video.shownTitle ? '(identique)' : video.shownTitle,
-        langue: LABELS[result.verdict],
+        'original title': result.title || '?',
+        'shown title': result.title === video.shownTitle ? '(same)' : video.shownTitle,
+        language: LABELS[result.verdict],
         action: labels[toAction(result)],
-        pourquoi: result.reason,
-        preuve: result.source + (result.fromCache ? ' (mémoire)' : ''),
+        why: result.reason,
+        evidence: result.source + (result.fromCache ? ' (memory)' : ''),
         id: video.id
       };
     }));
@@ -223,7 +243,7 @@
     if (!settings.enabled) return null;
     const startedAt = performance.now();
     const tooLate = new Promise((resolve) => setTimeout(resolve, MAX_WAIT_MS, {
-      verdict: 'uncertain', source: 'aucune', reason: 'pas vérifiée à temps', title: null
+      verdict: 'uncertain', source: 'none', reason: 'not checked in time', title: null
     }));
     const results = await Promise.all(videos.map((video) => Promise.race([decide(video), tooLate])));
     report(surface, videos, results, Math.round(performance.now() - startedAt));
@@ -236,21 +256,21 @@
   function handlePlayer(info) {
     const previous = known.get(info.id);
     const isCurrent = info.id === YouTube.currentVideoId();
-    // Ni la vidéo ouverte, ni une vidéo déjà vue dans une liste : c'est sans doute une publicité.
+    // Neither the open video nor one already seen in a list: probably an ad.
     if (!isCurrent && !previous) return;
 
     const result = judge(info, null);
-    // YouTube peut envoyer plusieurs fois la même vidéo : on ne la traite qu'une fois.
+    // YouTube may send the same video several times: handle it only once.
     if (info.id === lastPlayed.id && result.reason === lastPlayed.reason) return;
     lastPlayed = { id: info.id, reason: result.reason };
-    // Sans langue parlée, on garde ce qu'on savait déjà.
+    // Without a spoken language, keep what we already knew.
     if (result.source === 'audio' || !previous) {
       remember(info.id, { ...result, autoCaptions: info.autoCaptions, complete: true });
     }
 
-    console.info(`${TAG} ${isCurrent ? 'lecture' : 'aperçu'} : « ${info.title || info.id} » → ${LABELS[result.verdict]} (${result.reason})`);
+    console.info(`${TAG} ${isCurrent ? 'playing' : 'preview'}: "${info.title || info.id}" → ${LABELS[result.verdict]} (${result.reason})`);
     if (settings.debug && info.playingAudio && info.playingAudio !== info.originalAudio) {
-      console.info(`${TAG} doublage détecté : YouTube joue « ${info.playingAudio} », l'original est « ${info.originalAudio} »`);
+      console.info(`${TAG} dub detected: YouTube plays "${info.playingAudio}", the original is "${info.originalAudio}"`);
     }
   }
 
@@ -259,7 +279,7 @@
     knownActions,
     plan,
     onPlayer: (info) => ready.then(() => { if (settings.enabled) handlePlayer(info); })
-      .catch((error) => reportError('lecteur', error)),
+      .catch((error) => reportError('player', error)),
     onNavigate: resetLimit,
     onError: reportError
   }, BADGE);

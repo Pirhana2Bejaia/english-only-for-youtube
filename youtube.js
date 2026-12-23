@@ -1,25 +1,25 @@
-// youtube.js — Le SEUL fichier qui connaît la structure interne de YouTube.
-// Si YouTube change ses pages, c'est ici (et seulement ici) qu'il faut réparer.
+// youtube.js — The ONLY file that knows YouTube's internal structure.
+// If YouTube changes its pages, this is the place (and the only place) to fix.
 //
-// Règle de sécurité : au moindre imprévu (format inconnu, erreur), on rend à YouTube
-// sa réponse d'origine, sans y toucher.
+// Safety rule: if anything unexpected happens (unknown format, error), YouTube gets
+// its original answer back, untouched.
 
 (function () {
   'use strict';
 
   const originalFetch = window.fetch;
 
-  // Les 3 endroits que l'extension surveille.
-  const HOME = 'accueil';
-  const SEARCH = 'recherche';
+  // The 3 places the extension watches.
+  const HOME = 'home';
+  const SEARCH = 'search results';
   const SUGGESTIONS = 'suggestions';
 
-  // Adresses que YouTube appelle lui-même quand on navigue ou qu'on défile.
+  // Addresses YouTube calls by itself when the user navigates or scrolls.
   const API = /^\/youtubei\/v1\/(browse|search|next|player|get_watch)$/;
 
-  // ---------- Outils de lecture ----------
+  // ---------- Reading helpers ----------
 
-  // Parcourt tout l'objet et appelle visit(clé, valeur) sur chaque élément.
+  // Walks through the whole object and calls visit(key, value) on each element.
   function walk(node, visit) {
     if (!node || typeof node !== 'object') return;
     for (const key of Object.keys(node)) {
@@ -38,15 +38,15 @@
     return '';
   }
 
-  // ---------- Listes de vidéos ----------
+  // ---------- Video lists ----------
 
-  // YouTube a deux formats de vignette : l'ancien (videoRenderer) et le nouveau (lockupViewModel).
-  // endScreenVideoRenderer = les suggestions affichées à la fin d'une vidéo.
+  // YouTube has two card formats: the old one (videoRenderer) and the new one (lockupViewModel).
+  // endScreenVideoRenderer = the suggestions shown at the end of a video.
   const OLD_ITEMS = new Set(['videoRenderer', 'compactVideoRenderer', 'gridVideoRenderer',
     'endScreenVideoRenderer']);
 
-  // YouTube marque « Doublée » les vidéos dont la langue d'origine n'est pas la tienne.
-  // On reconnaît l'icône, qui ne change pas avec la langue de l'interface.
+  // YouTube marks videos as "Dubbed" when their original language is not the user's.
+  // We recognize the icon, which does not depend on the interface language.
   function isDubbed(value) {
     const metadata = value.metadata && value.metadata.lockupMetadataViewModel;
     return JSON.stringify([value.badges, metadata && metadata.metadata]).includes('PERSON_RADAR');
@@ -63,8 +63,8 @@
     return null;
   }
 
-  // Renvoie les vidéos d'une réponse, sans doublon et dans l'ordre de YouTube.
-  // Les Shorts, playlists, mix et publicités ont d'autres formats : ils sont ignorés.
+  // Returns the videos of an answer, without duplicates and in YouTube's order.
+  // Shorts, playlists, mixes and ads use other formats: they are ignored here.
   function readVideos(data) {
     const videos = new Map();
     walk(data, (key, value) => {
@@ -76,7 +76,7 @@
     return [...videos.values()];
   }
 
-  // « browse » sert à l'accueil, mais aussi aux chaînes, à l'historique, etc.
+  // "browse" is used by the home page, but also by channels, history, etc.
   function isHomeResponse(data) {
     const groups = (data && data.responseContext && data.responseContext.serviceTrackingParams) || [];
     return groups.some((group) => (group.params || [])
@@ -90,9 +90,9 @@
     return null;
   }
 
-  // ---------- Filtrage ----------
+  // ---------- Filtering ----------
 
-  // Une case de liste contient soit la vidéo directement, soit une boîte « richItemRenderer ».
+  // A list slot holds either the video itself or a "richItemRenderer" box.
   function findItem(element) {
     if (!element || typeof element !== 'object') return null;
     const inside = element.richItemRenderer ? element.richItemRenderer.content : element;
@@ -104,7 +104,7 @@
     return null;
   }
 
-  // Le badge utilise le format de YouTube : il s'affiche comme « Nouveau » ou « 4K ».
+  // The badge uses YouTube's own format: it looks like "New" or "4K".
   function addBadge({ key, value }, text) {
     if (key === 'lockupViewModel') {
       const rows = value.metadata.lockupMetadataViewModel.metadata.contentMetadataViewModel.metadataRows;
@@ -117,8 +117,8 @@
     }
   }
 
-  // Applique les décisions : actions = Map(identifiant -> 'remove' | 'badge' | 'keep').
-  // Une vidéo absente de la Map n'est pas touchée.
+  // Applies the decisions: actions = Map(ID -> 'remove' | 'badge' | 'keep').
+  // A video missing from the Map is left alone.
   function applyActions(node, actions, badgeText) {
     if (!node || typeof node !== 'object') return;
     for (const key of Object.keys(node)) {
@@ -127,7 +127,7 @@
       node[key] = value.filter((element) => {
         const item = findItem(element);
         if (!item) {
-          // Une rangée (« À la une », etc.) dont toutes les vidéos partent est retirée aussi.
+          // A shelf ("Top news", etc.) that loses all its videos is removed too.
           const isShelf = element && (element.richSectionRenderer || element.shelfRenderer);
           const hadVideos = isShelf && readVideos(element).length > 0;
           applyActions(element, actions, badgeText);
@@ -135,15 +135,15 @@
         }
         const action = actions.get(item.id);
         if (action === 'badge') {
-          try { addBadge(item, badgeText); } catch (error) { /* format inconnu : pas de badge */ }
+          try { addBadge(item, badgeText); } catch (error) { /* unknown format: no badge */ }
         }
         return action !== 'remove';
       });
     }
   }
 
-  // Le mur de suggestions dans le lecteur (plein écran, fin de vidéo) est rempli trop tôt pour
-  // être vérifié. On n'y garde que les vidéos déjà connues ; les autres restent dans la colonne.
+  // The wall of suggestions inside the player (full screen, end of video) is filled too early
+  // to be checked. Only videos we already know stay there; the others remain in the side column.
   function keepKnownOnEndScreen(data, known) {
     walk(data, (key, value) => {
       if (key !== 'watchNextEndScreenRenderer' || !Array.isArray(value.results)) return true;
@@ -152,7 +152,7 @@
     });
   }
 
-  // Les listes principales, et la façon dont YouTube y ajoute la suite.
+  // The main lists, and how YouTube adds more items to them.
   const FEEDS = {
     'browse-feedFEwhat_to_watch': { endpoint: 'browse', answer: 'onResponseReceivedActions' },
     'search-feed': { endpoint: 'search', answer: 'onResponseReceivedCommands' },
@@ -173,10 +173,10 @@
       data[answer].some((command) => command.appendContinuationItemsAction));
   }
 
-  // Quand on clique sur une vidéo, YouTube reçoit [ {lecteur}, {suggestions} ] au fil de l'eau.
-  // Ce découpeur rend chaque morceau dès qu'il est complet, après l'avoir passé à rewrite(texte).
+  // When a video is clicked, YouTube receives [ {player}, {suggestions} ] as a stream.
+  // This splitter releases each piece as soon as it is complete, after passing it to rewrite(text).
   function createSplitter(rewrite) {
-    let base = null;        // profondeur des morceaux : 1 dans une liste, 0 sinon
+    let base = null;        // depth of the pieces: 1 inside a list, 0 otherwise
     let depth = 0;
     let open = false;
     let inString = false;
@@ -217,10 +217,10 @@
     return { push, end: () => piece };
   }
 
-  // ---------- Vidéo en cours de lecture ----------
+  // ---------- Video being played ----------
 
-  // Chaque piste audio porte une étiquette encodée, du genre « acont original lang en-US ».
-  // Elle ne dépend pas de la langue de l'interface.
+  // Each audio track carries an encoded label, such as "acont original lang en-US".
+  // It does not depend on the interface language.
   function readAudioLabel(xtags) {
     try {
       const label = atob(String(xtags).replace(/-/g, '+').replace(/_/g, '/'));
@@ -256,35 +256,81 @@
     };
   }
 
-  // Identifiant de la vidéo ouverte. Sert à ne pas confondre la vidéo avec une publicité,
-  // que YouTube charge avec le même type de réponse.
+  // ID of the open video. Used to tell the video apart from an ad,
+  // which YouTube loads with the same kind of answer.
   function currentVideoId() {
     return location.pathname === '/watch' ? new URLSearchParams(location.search).get('v') : null;
   }
 
-  // ---------- Écoute de YouTube ----------
+  // ---------- Shorts ----------
+  // Shorts are hidden with a style sheet: nothing to reload, and nothing flashes on screen.
+  // "Shorts" is a brand name, so YouTube does not translate it.
 
-  // handlers :
-  //   isActive()        -> true, false, ou null si les réglages ne sont pas encore connus
-  //   knownActions(videos) -> Map des vidéos déjà en mémoire (réponse immédiate)
-  //   plan(list)        -> promesse d'une Map complète, ou de null pour ne rien changer
-  //   onPlayer(info), onNavigate(), onError(où, erreur)
+  const SHORTS_BUTTONS = [
+    'ytd-guide-entry-renderer:has(a[title="Shorts"])',             // side menu
+    'ytd-mini-guide-entry-renderer:has(a[aria-label="Shorts"])',   // small side menu
+    'yt-tab-shape[tab-title="Shorts"]',                            // tab of a channel
+    'yt-chip-cloud-chip-renderer[data-eoy-shorts]'                 // search filter (see markShortsFilter)
+  ];
+  const SHORTS_VIDEOS = [
+    'ytd-reel-shelf-renderer',
+    'ytm-shorts-lockup-view-model-v2',
+    // Shelves that only contain Shorts.
+    ':is(ytd-rich-section-renderer, ytd-shelf-renderer, grid-shelf-view-model)' +
+      ':has(ytm-shorts-lockup-view-model):not(:has(a[href^="/watch"]))',
+    // Shorts shown like normal videos.
+    ':is(ytd-rich-item-renderer, ytd-video-renderer, ytd-grid-video-renderer, yt-lockup-view-model)' +
+      ':has(a[href^="/shorts/"])'
+  ];
+  const shortsStyle = document.createElement('style');
+  let shortsHidden = false;
+
+  function updateShorts() {
+    if (!shortsHidden) { shortsStyle.remove(); return; }
+    // On a page made only of Shorts, hiding the videos would leave it empty and loading forever.
+    const isShortsPage = /\/shorts(\/|$)/.test(location.pathname);
+    const selectors = isShortsPage ? SHORTS_BUTTONS : [...SHORTS_BUTTONS, ...SHORTS_VIDEOS];
+    const css = selectors.map((selector) => `${selector} { display: none !important; }`).join('\n');
+    if (shortsStyle.textContent !== css) shortsStyle.textContent = css;
+    if (!shortsStyle.isConnected) document.documentElement.append(shortsStyle);
+  }
+
+  // Nothing but its text tells this filter apart, and CSS cannot read text: we mark it.
+  // YouTube reuses these buttons from one search to the next, so the mark is always refreshed.
+  function markShortsFilter() {
+    for (const chip of document.querySelectorAll('yt-chip-cloud-chip-renderer')) {
+      chip.toggleAttribute('data-eoy-shorts', chip.textContent.trim() === 'Shorts');
+    }
+  }
+
+  function hideShorts(hidden) {
+    shortsHidden = hidden;
+    updateShorts();
+  }
+
+  // ---------- Listening to YouTube ----------
+
+  // handlers:
+  //   isActive()        -> true, false, or null while the settings are still unknown
+  //   knownActions(videos) -> Map of the videos already in memory (immediate answer)
+  //   plan(list)        -> promise of a complete Map, or of null to change nothing
+  //   onPlayer(info), onNavigate(), onError(where, error)
   function listen(handlers, badgeText) {
-    const deferred = [];   // premières listes mises en attente
+    const deferred = [];   // first lists put on hold
 
     function receivePlayer(data) {
       try {
         const info = readPlayer(data);
         if (info) handlers.onPlayer(info);
       } catch (error) {
-        handlers.onError('lecteur', error);
+        handlers.onError('player', error);
       }
     }
 
-    // --- 1. Première page ---
-    // YouTube lit ses données ~25 ms après les avoir reçues : trop tôt pour vérifier les titres.
-    // On lui donne donc une liste « en cours de chargement ». Quand il demande la suite,
-    // on répond nous-mêmes avec la vraie liste, déjà filtrée. Aucune requête en plus.
+    // --- 1. First page ---
+    // YouTube reads its data ~25 ms after receiving it: too early to check the videos.
+    // So we give it a list that is "still loading". When it asks for the rest,
+    // we answer ourselves with the real list, already filtered. No extra request.
     function handleFirstPage(data, endpoint) {
       const active = handlers.isActive();
       if (active === false) return;
@@ -307,7 +353,7 @@
         const targetId = feed.targetId;
         const response = handlers.plan({ surface, videos: readVideos(items), isContinuation: false })
           .then((actions) => { if (actions) applyActions(items, actions, badgeText); })
-          .catch((error) => handlers.onError('première liste', error))
+          .catch((error) => handlers.onError('first list', error))
           .then(() => ({
             responseContext: data.responseContext,
             [answer]: [{ appendContinuationItemsAction: { continuationItems: items.contents, targetId } }]
@@ -315,8 +361,8 @@
         feed.contents = [fakeLoader];
         deferred.push({ endpoint: feedEndpoint, token, response });
       } else if (active) {
-        handlers.plan({ surface, videos, isContinuation: false })   // tout est connu : pour la console
-          .catch((error) => handlers.onError('première liste', error));
+        handlers.plan({ surface, videos, isContinuation: false })   // everything is known: only for the console
+          .catch((error) => handlers.onError('first list', error));
       }
       if (active) keepKnownOnEndScreen(data, known);
       if (known.size) applyActions(data, known, badgeText);
@@ -338,14 +384,14 @@
     try {
       watchVariable('ytInitialData', (data) => {
         const endpoint = { '/results': 'search', '/watch': 'next', '/': 'browse' }[location.pathname];
-        try { handleFirstPage(data, endpoint); } catch (error) { handlers.onError('première page', error); }
+        try { handleFirstPage(data, endpoint); } catch (error) { handlers.onError('first page', error); }
       });
       watchVariable('ytInitialPlayerResponse', receivePlayer);
     } catch (error) {
-      handlers.onError('première page', error);
+      handlers.onError('first page', error);
     }
 
-    // --- 2. Navigation et défilement ---
+    // --- 2. Navigation and scrolling ---
     function toResponse(data, original) {
       const response = new Response(JSON.stringify(data), original
         ? { status: original.status, statusText: original.statusText, headers: original.headers }
@@ -354,7 +400,7 @@
       return response;
     }
 
-    // YouTube compresse ses demandes : on décompresse une copie pour reconnaître notre jeton.
+    // YouTube compresses its requests: decompress a copy to recognize our token.
     async function readBody(input, init) {
       const body = new Request(input, init).body;
       if (!body) return '';
@@ -370,9 +416,9 @@
       return index === -1 ? null : deferred.splice(index, 1)[0];
     }
 
-    // YouTube charge la suite quand son chargeur ENTRE dans l'écran. Si on a presque tout retiré,
-    // il n'a pas bougé, donc rien ne repart. On le cache un instant puis on le remontre :
-    // YouTube le voit « entrer » et fait lui-même sa demande habituelle.
+    // YouTube loads more when its loader ENTERS the screen. If we removed almost everything,
+    // it has not moved, so nothing happens. We hide it for a moment, then show it again:
+    // YouTube sees it "enter" and sends its usual request by itself.
     let listRequests = 0;
     const SHORT_LIST = 4;
 
@@ -402,7 +448,7 @@
             return toResponse(data);
           }
         } catch (error) {
-          handlers.onError('liste en attente', error);
+          handlers.onError('list on hold', error);
         }
       }
       const response = await originalFetch.apply(self, args);
@@ -423,8 +469,8 @@
       }
     }
 
-    // Clic sur une vidéo : la partie « lecteur » passe tout de suite, pour ne pas retarder la vidéo.
-    // Les suggestions suivent le même chemin que sur une première page.
+    // Click on a video: the "player" part goes through at once, so the video is not delayed.
+    // The suggestions follow the same path as on a first page.
     function rewriteWatch(text) {
       try {
         const data = JSON.parse(text);
@@ -466,36 +512,38 @@
         const address = typeof input === 'string' ? input : (input && (input.url || String(input)));
         const url = new URL(address, location.href);
         match = url.origin === location.origin && url.pathname.match(API);
-      } catch (error) { /* adresse illisible : ce n'est pas pour nous */ }
+      } catch (error) { /* unreadable address: not for us */ }
       if (!match) return originalFetch.apply(this, arguments);
       if (match[1] === 'get_watch') return fetchWatch(this, arguments);
       if (match[1] !== 'player') return fetchList(match[1], this, [...arguments]);
 
       const promise = originalFetch.apply(this, arguments);
       promise.then((response) => (response.ok ? response.clone().json().then(receivePlayer) : null))
-        .catch(() => { /* requête annulée ou illisible : on ignore */ });
+        .catch(() => { /* request cancelled or unreadable: ignore it */ });
       return promise;
     };
 
-    // --- 3. Changement de page ---
+    // --- 3. Page change ---
     document.addEventListener('yt-navigate-start', () => handlers.onNavigate());
     document.addEventListener('yt-navigate-finish', () => {
+      updateShorts();
+      for (const delay of [0, 300, 1000, 3000]) setTimeout(markShortsFilter, delay);
       if (location.pathname !== '/watch') return;
       const player = document.getElementById('movie_player');
       if (player && typeof player.getPlayerResponse === 'function') receivePlayer(player.getPlayerResponse());
     });
   }
 
-  // ---------- Langue parlée et titre d'origine ----------
-  // Seules requêtes ajoutées par l'extension, envoyées sans tes cookies (credentials: 'omit') :
-  // elles ne sont pas liées à ton compte et ne changent pas ton historique.
+  // ---------- Spoken language and original title ----------
+  // The only requests added by the extension, sent without cookies (credentials: 'omit'):
+  // they are not tied to the user's account and do not change the watch history.
 
-  // On ne demande que les champs utiles : ~3 Ko par vidéo au lieu de ~250 Ko.
-  const FIELDS = 'playabilityStatus(status),videoDetails(videoId,title),' +
+  // Only ask for the fields we need: ~3 KB per video instead of ~250 KB.
+  const FIELDS = 'playabilityStatus(status,reason),videoDetails(videoId,title),' +
     'captions(playerCaptionsTracklistRenderer(captionTracks(languageCode,kind))),' +
     'streamingData(adaptiveFormats(audioTrack,xtags))';
 
-  // YouTube exige deux numéros de version, que la page contient déjà.
+  // YouTube requires two version numbers, which the page already contains.
   async function readVersions() {
     for (let attempt = 0; attempt < 10; attempt += 1) {
       const config = window.ytcfg;
@@ -504,11 +552,18 @@
       if (client && player) return { client, player };
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
-    throw new Error('numéros de version introuvables');
+    throw new Error('version numbers not found');
   }
 
-  // 1er choix : les informations du lecteur, avec la langue parlée ET le titre d'origine.
-  // complete = false si YouTube a répondu sans rendre la vidéo lisible (langue peut-être absente).
+  // YouTube sometimes answers "Sign in to confirm you're not a bot" when it receives many requests.
+  // We do not insist: main.js stops asking for a while.
+  function isRefusal(data) {
+    const status = (data && data.playabilityStatus) || {};
+    return status.status === 'LOGIN_REQUIRED' && !data.videoDetails && /\b(ro)?bot/i.test(status.reason || '');
+  }
+
+  // 1st choice: the player information, with the spoken language AND the original title.
+  // complete = false if YouTube answered but the video is not playable (language may be missing).
   async function fetchDetails(videoId) {
     const versions = await readVersions();
     const response = await originalFetch.call(window,
@@ -523,15 +578,16 @@
         }),
         signal: AbortSignal.timeout(5000)
       });
-    if (!response.ok) throw new Error(`le lecteur a répondu ${response.status}`);
+    if (!response.ok) throw new Error(`the player answered ${response.status}`);
     const data = await response.json();
+    if (isRefusal(data)) throw Object.assign(new Error('YouTube refuses more requests'), { refused: true });
     const info = readPlayer(data);
-    if (!info || !info.title) throw new Error('réponse du lecteur sans titre');
+    if (!info || !info.title) throw new Error('player answer without a title');
     return { ...info, complete: Boolean(data.playabilityStatus && data.playabilityStatus.status === 'OK') };
   }
 
-  // 2e choix, si le premier échoue : oEmbed, l'adresse publique qui sert à intégrer une vidéo.
-  // Elle ne donne que le titre d'origine. { missing: true } = vidéo privée ou non intégrable.
+  // 2nd choice, if the first one fails: oEmbed, the public address used to embed a video.
+  // It only gives the original title. { missing: true } = private or non-embeddable video.
   async function fetchOriginalTitle(videoId) {
     const target = encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`);
     const response = await originalFetch.call(window, `/oembed?format=json&url=${target}`, {
@@ -539,10 +595,10 @@
       signal: AbortSignal.timeout(5000)
     });
     if ([400, 401, 403, 404].includes(response.status)) return { missing: true };
-    if (!response.ok) throw new Error(`oEmbed a répondu ${response.status}`);
+    if (!response.ok) throw new Error(`oEmbed answered ${response.status}`);
     const data = await response.json();
     return data.title ? { title: data.title } : { missing: true };
   }
 
-  globalThis.EOY_YouTube = { listen, fetchDetails, fetchOriginalTitle, currentVideoId, readVideos, readPlayer, findSurface, applyActions, createSplitter };
+  globalThis.EOY_YouTube = { listen, fetchDetails, fetchOriginalTitle, currentVideoId, hideShorts, readVideos, readPlayer, findSurface, applyActions, createSplitter, isRefusal };
 })();

@@ -1,14 +1,14 @@
-// bridge.js — Le messager. Chrome sépare deux mondes :
-//   - main.js vit dans la page YouTube, mais n'a pas accès au stockage de l'extension ;
-//   - ce fichier a accès au stockage, mais pas aux données internes de YouTube.
-// Ils se parlent donc par messages. Tout reste sur ton ordinateur.
+// bridge.js — The messenger. Chrome keeps two worlds apart:
+//   - main.js lives in the YouTube page, but cannot reach the extension's storage;
+//   - this file can reach the storage, but not YouTube's internal data.
+// So they talk through messages. Everything stays on your computer.
 
 (function () {
   'use strict';
 
-  const DEFAULTS = { enabled: true, debug: false };
-  const MAX_VIDEOS = 3000;                       // taille maximale de la mémoire
-  // Sans langue parlée, on redemande après 3 jours : YouTube ajoute parfois les sous-titres plus tard.
+  const DEFAULTS = { enabled: true, hideShorts: true, debug: false };
+  const MAX_VIDEOS = 3000;                       // maximum size of the memory
+  // Without a spoken language, ask again after 3 days: YouTube sometimes adds captions later.
   const TITLE_LIFETIME = 3 * 24 * 3600 * 1000;
   const VERDICTS = ['english', 'other', 'uncertain'];
 
@@ -24,7 +24,7 @@
     let stored = {};
     try {
       stored = await chrome.storage.local.get({ settings: DEFAULTS, cache: {} });
-    } catch (error) { /* stockage indisponible : réglages par défaut */ }
+    } catch (error) { /* storage unavailable: use the default settings */ }
     const now = Date.now();
     const cache = {};
     for (const [id, result] of Object.entries(stored.cache || {})) {
@@ -34,13 +34,13 @@
     send({ type: 'start', settings: { ...DEFAULTS, ...stored.settings }, cache });
   }
 
-  // On regroupe les écritures (une par seconde au plus) pour ne pas fatiguer le disque.
+  // Writes are grouped (one per second at most) to spare the disk.
   async function flush() {
     const batch = pending;
     pending = {};
     const { cache } = await chrome.storage.local.get({ cache: {} });
     for (const [id, result] of Object.entries(batch)) {
-      // Un résultat tiré du titre ne remplace jamais un résultat tiré de l'audio.
+      // A result based on the title never replaces a result based on the audio.
       if (cache[id] && cache[id].source === 'audio' && result.source !== 'audio') continue;
       cache[id] = result;
     }
@@ -51,12 +51,12 @@
   }
 
   function save(id, result) {
-    // On vérifie ce qui vient de la page avant de l'enregistrer.
+    // Check what comes from the page before saving it.
     if (!/^[\w-]{11}$/.test(id) || !result || !VERDICTS.includes(result.verdict)) return;
-    if (!result.complete) return;   // réponse partielle : valable pour cette page seulement
+    if (!result.complete) return;   // partial answer: only valid for this page
     pending[id] = {
       verdict: result.verdict,
-      source: result.source === 'audio' ? 'audio' : 'titre',
+      source: result.source === 'audio' ? 'audio' : 'title',
       reason: String(result.reason || '').slice(0, 200),
       title: result.title ? String(result.title).slice(0, 200) : null,
       autoCaptions: (Array.isArray(result.autoCaptions) ? result.autoCaptions : []).slice(0, 30).map(String),
@@ -66,7 +66,7 @@
     if (saveTimer) return;
     saveTimer = setTimeout(() => {
       saveTimer = null;
-      saving = saving.then(flush).catch(() => { /* extension rechargée : sans gravité */ });
+      saving = saving.then(flush).catch(() => { /* extension reloaded: harmless */ });
     }, 1000);
   }
 
@@ -82,7 +82,7 @@
     if (changes.cache && !changes.cache.newValue) { pending = {}; send({ type: 'cache-cleared' }); }
   });
 
-  // Si main.js a démarré avant nous, son « hello » est déjà passé : on démarre quand même.
-  // (main.js ignore le deuxième message « start » s'il en reçoit deux.)
+  // If main.js started before us, its "hello" is already gone: start anyway.
+  // (main.js ignores the second "start" message if it receives two.)
   start();
 })();

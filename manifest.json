@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "English Only for YouTube",
-  "version": "0.3.0",
-  "description": "Pour apprendre l'anglais : YouTube ne montre que des vidéos en anglais.",
+  "version": "0.4.0",
+  "description": "Learn English with YouTube: only show videos spoken in English.",
   "minimum_chrome_version": "111",
   "permissions": ["storage"],
   "action": {

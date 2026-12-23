@@ -1,7 +1,7 @@
-// Titres de test : [titre, réponses acceptées].
-// Pour ajouter un cas, copie une ligne et change le titre.
+// Test titles: [title, accepted answers].
+// To add a case, copy a line and change the title.
 const TITLE_CASES = {
-  'Titres français': [
+  'French titles': [
     ["QUI EST L'IMPOSTEUR ? (ft Mister V, Jonathan Cohen)", ['other']],
     ['100 PERSONNES RÉPONDENT AUX PIRES DILEMMES (ft Inoxtag, Adèle)', ['other']],
     ['LE PIRE DUO VA EN PRISON (ft Joyca, Théodort & Billy)', ['other']],
@@ -10,7 +10,7 @@ const TITLE_CASES = {
     ['JANCOVICI recadre MEDIAPART sur le NUCLEAIRE', ['other', 'uncertain']],
     ['Comment apprendre une langue en 3 mois', ['other']]
   ],
-  'Titres anglais': [
+  'English titles': [
     ['I Recreated Video Games in Real Life', ['english']],
     ['100 People Vs World’s Biggest Trap!', ['english', 'uncertain']],
     ['Why Planes Don’t Fly Faster', ['english', 'uncertain']],
@@ -20,14 +20,14 @@ const TITLE_CASES = {
     ['I tried every Pokémon game so you don’t have to', ['english']],
     ['How the French Revolution changed the world', ['english']]
   ],
-  'Titres mixtes (jamais « anglais »)': [
+  'Mixed titles (never "english")': [
     ["J'ai testé le MEILLEUR street food in New York", ['other', 'uncertain']],
     ['On joue à Minecraft with friends', ['other', 'uncertain']],
     ['PSY - GANGNAM STYLE(강남스타일) M/V', ['uncertain']],
     ['My morning routine : ma vie à Paris', ['other', 'uncertain']],
     ['Unboxing du nouveau iPhone, best of the year ?', ['other', 'uncertain']]
   ],
-  'Titres très courts (jamais « anglais »)': [
+  'Very short titles (never "english")': [
     ['Vlog', ['uncertain']],
     ['Highlights', ['uncertain']],
     ['Paris', ['uncertain']],
@@ -37,7 +37,7 @@ const TITLE_CASES = {
     ['🔥🔥🔥', ['uncertain']],
     ['', ['uncertain']]
   ],
-  'Autres langues': [
+  'Other languages': [
     ['¿Por qué el cielo es azul?', ['other']],
     ['Eu construí uma casa em 24 horas', ['other']],
     ['Warum ist der Himmel blau und nicht grün', ['other']],
@@ -48,7 +48,7 @@ const TITLE_CASES = {
     ['世界で一番大きいピザを作ってみた', ['other']],
     ['لماذا السماء زرقاء', ['other']]
   ],
-  "Vus sur l'accueil (captures du 23/12/2026)": [
+  'Seen on a real home page (2026-12-23)': [
     ['ON CRÉE UN ROBOT', ['other']],
     ['DEUX PARISIENS DÉCOUVRENT LA FRANCE ?! (GeoGuessr)', ['other']],
     ['iShowSpeed & Jamal BREAK CHARACTER After Rudi Calls Him FAT 😭💀', ['english']],
@@ -65,7 +65,7 @@ const TITLE_CASES = {
     ['Xu Xin at 17', ['uncertain']],
     ['TABLETENNIS YELLOW CARDS COMPILATION #19', ['uncertain']]
   ],
-  'Ne jamais retirer sur un nom ou un accent': [
+  'Never remove because of a name or an accent': [
     ['Mbappé Dembélé Highlights', ['uncertain']],
     ['Les Misérables - I Dreamed a Dream', ['english', 'uncertain']],
     ['Brentford 1 Newcastle United 4 | Premier League Highlights', ['english', 'uncertain']],
@@ -76,7 +76,7 @@ const TITLE_CASES = {
     ['Le Mans 24 Hours 2026 Full Race', ['english', 'uncertain']],
     ['Le Petit Prince read in English', ['english', 'uncertain']]
   ],
-  'Pièges : noms propres et musique': [
+  'Traps: proper nouns and music': [
     ['Luis Fonsi - Despacito ft. Daddy Yankee', ['uncertain', 'other']],
     ['Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster)', ['english', 'uncertain']],
     ['Real Madrid vs Barcelona 3-2 Highlights', ['uncertain']],
@@ -85,7 +85,7 @@ const TITLE_CASES = {
   ]
 };
 
-// Titres anglais que YouTube affiche traduits : un peu moins d'indices suffisent.
+// English titles that YouTube shows translated: slightly less evidence is enough.
 const TRANSLATED_CASES = [
   ['Drive Around Earth In Lamborghini, Keep It!', ['english']],
   ['$250,000 Hunger Games In Real Life', ['english']],
@@ -108,14 +108,14 @@ const SPOKEN_CASES = [
   [{ originalAudio: null, autoCaptions: [] }, 'uncertain']
 ];
 
-// Décision finale : [titre, piste d'origine, sous-titres automatiques, réponse, preuve attendue].
+// Final decision: [title, original track, automatic captions, answer, expected evidence].
 const VIDEO_CASES = [
   ['BEST OF 2026', null, ['fr'], 'other', 'audio'],
   ['Highlights', null, ['en'], 'english', 'audio'],
   ['Do The French Watch French Cinema? | Easy French 219', null, ['fr'], 'other', 'audio'],
-  ['21 recettes rapides pour une délicieuse soirée', null, ['en'], 'other', 'titre'],
+  ['21 recettes rapides pour une délicieuse soirée', null, ['en'], 'other', 'title'],
   ["Le Défilé L'Oréal Paris 2026 - Paris Fashion Week", 'en-US', ['fr-FR', 'en'], 'english', 'audio'],
-  ['Quel iPhone acheter en 2027 ?', null, [], 'other', 'titre'],
-  ['How to learn a language in 3 months', null, [], 'english', 'titre'],
-  ['Xu Xin at 17', null, [], 'uncertain', 'titre']
+  ['Quel iPhone acheter en 2027 ?', null, [], 'other', 'title'],
+  ['How to learn a language in 3 months', null, [], 'english', 'title'],
+  ['Xu Xin at 17', null, [], 'uncertain', 'title']
 ];

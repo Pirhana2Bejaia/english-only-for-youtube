@@ -1,7 +1,7 @@
-// Lance tous les tests et affiche le résultat dans la page.
+// Runs every test and shows the result in the page.
 
 const { classifyTitle, classifySpoken, classifyVideo } = EOY_Language;
-const { readVideos, readPlayer, findSurface, applyActions, createSplitter } = EOY_YouTube;
+const { readVideos, readPlayer, findSurface, applyActions, createSplitter, hideShorts, isRefusal } = EOY_YouTube;
 let passed = 0;
 let failed = 0;
 
@@ -12,7 +12,7 @@ function section(name, rows) {
   for (const [ok, ...cells] of rows) {
     if (ok) passed += 1; else failed += 1;
     const row = table.insertRow();
-    row.insertCell().textContent = ok ? 'Réussi' : 'ÉCHEC';
+    row.insertCell().textContent = ok ? 'Passed' : 'FAILED';
     row.cells[0].className = ok ? 'ok' : 'ko';
     for (const cell of cells) row.insertCell().textContent = cell;
   }
@@ -22,36 +22,36 @@ function section(name, rows) {
 for (const [name, cases] of Object.entries(TITLE_CASES)) {
   section(name, cases.map(([title, accepted]) => {
     const { verdict, reason } = classifyTitle(title);
-    return [accepted.includes(verdict), title || '(vide)', verdict, reason];
+    return [accepted.includes(verdict), title || '(empty)', verdict, reason];
   }));
 }
 
-section('Titres traduits par YouTube', TRANSLATED_CASES.map(([title, accepted]) => {
+section('Titles translated by YouTube', TRANSLATED_CASES.map(([title, accepted]) => {
   const { verdict, reason } = classifyTitle(title, true);
   return [accepted.includes(verdict), title, verdict, reason];
 }));
 
-section('Langue parlée', SPOKEN_CASES.map(([input, expected]) => {
+section('Spoken language', SPOKEN_CASES.map(([input, expected]) => {
   const { verdict, reason } = classifySpoken(input);
   return [verdict === expected, JSON.stringify(input), verdict, reason];
 }));
 
-section('Décision finale (audio + titre)', VIDEO_CASES.map(([title, originalAudio, autoCaptions, verdict, source]) => {
+section('Final decision (audio + title)', VIDEO_CASES.map(([title, originalAudio, autoCaptions, verdict, source]) => {
   const result = classifyVideo({ title, translated: false, originalAudio, autoCaptions });
   return [result.verdict === verdict && result.source === source,
     `${title} [${originalAudio || '-'} / ${autoCaptions.join(', ') || '-'}]`, result.verdict, result.reason];
 }));
 
-// Fausses réponses YouTube, réduites à l'essentiel (format relevé le 23/12/2026).
+// Fake YouTube answers, reduced to the essentials (format seen on 2026-12-23).
 const label = (kind, lang) => btoa(`\n\r\n\x05acont\x12${String.fromCharCode(kind.length)}${kind}` +
   `\n\x0a\n\x04lang\x12${String.fromCharCode(lang.length)}${lang}`);
 const list = {
-  a: { videoRenderer: { videoId: 'aaaaaaaaaaa', title: { runs: [{ text: 'Ancien ' }, { text: 'format' }] } } },
+  a: { videoRenderer: { videoId: 'aaaaaaaaaaa', title: { runs: [{ text: 'Old ' }, { text: 'format' }] } } },
   b: [{ lockupViewModel: { contentType: 'LOCKUP_CONTENT_TYPE_VIDEO', contentId: 'bbbbbbbbbbb',
-    metadata: { lockupMetadataViewModel: { title: { content: 'Nouveau format' } } } } }],
+    metadata: { lockupMetadataViewModel: { title: { content: 'New format' } } } } }],
   c: { lockupViewModel: { contentType: 'LOCKUP_CONTENT_TYPE_PLAYLIST', contentId: 'PLxxx',
     metadata: { lockupMetadataViewModel: { title: { content: 'Playlist' } } } } },
-  d: { videoRenderer: { videoId: 'aaaaaaaaaaa', title: { simpleText: 'Doublon' } } }
+  d: { videoRenderer: { videoId: 'aaaaaaaaaaa', title: { simpleText: 'Duplicate' } } }
 };
 const dubbed = {
   videoDetails: { videoId: 'ccccccccccc', title: 'Hello' },
@@ -69,19 +69,23 @@ function check(name, actual, expected) {
   const [a, b] = [JSON.stringify(actual), JSON.stringify(expected)];
   return [a === b, name, a];
 }
-section('Lecture des données YouTube', [
-  check('Deux formats lus, playlist et doublon ignorés', readVideos(list), [
-    { id: 'aaaaaaaaaaa', shownTitle: 'Ancien format', dubbed: false },
-    { id: 'bbbbbbbbbbb', shownTitle: 'Nouveau format', dubbed: false }]),
-  check('Structure inconnue : aucune vidéo, aucune erreur', readVideos({ x: { y: [1, null, 'z'] } }), []),
-  check('Réponse vide : aucune erreur', [readVideos(null), readPlayer({}), readPlayer(null)], [[], null, null]),
-  check('Vidéo doublée : original et doublage distingués', readPlayer(dubbed),
+section('Reading YouTube data', [
+  check('Both formats read, playlist and duplicate ignored', readVideos(list), [
+    { id: 'aaaaaaaaaaa', shownTitle: 'Old format', dubbed: false },
+    { id: 'bbbbbbbbbbb', shownTitle: 'New format', dubbed: false }]),
+  check('Unknown structure: no video, no error', readVideos({ x: { y: [1, null, 'z'] } }), []),
+  check('Empty answer: no error', [readVideos(null), readPlayer({}), readPlayer(null)], [[], null, null]),
+  check('Dubbed video: original and dub told apart', readPlayer(dubbed),
     { id: 'ccccccccccc', title: 'Hello', originalAudio: 'en-US', playingAudio: 'fr', autoCaptions: ['en'] }),
-  check('Accueil reconnu, page de chaîne ignorée',
-    [findSurface('browse', home), findSurface('browse', {})], ['accueil', null])
+  check('"Not a bot" refusal recognized, age limit and normal answer ignored', [
+    { playabilityStatus: { status: 'LOGIN_REQUIRED', reason: 'Sign in to confirm you’re not a bot' } },
+    { playabilityStatus: { status: 'LOGIN_REQUIRED', reason: 'Sign in to confirm your age' } },
+    { playabilityStatus: { status: 'OK' }, videoDetails: {} }].map(isRefusal), [true, false, false]),
+  check('Home page recognized, channel page ignored',
+    [findSurface('browse', home), findSurface('browse', {})], ['home', null])
 ]);
 
-// Une fausse page d'accueil : 3 vidéos, une rangée, des Shorts et le chargeur de la suite.
+// A fake home page: 3 videos, a shelf, some Shorts and the loader.
 const box = (id, badges) => ({ richItemRenderer: { content: { lockupViewModel: {
   contentType: 'LOCKUP_CONTENT_TYPE_VIDEO', contentId: id, metadata: { lockupMetadataViewModel: {
     title: { content: id }, metadata: { contentMetadataViewModel: { metadataRows: badges ? [{ badges }] : [] } } } } } } } });
@@ -93,15 +97,15 @@ const fakeHome = () => ({ contents: [
 const actions = new Map([['english0001', 'keep'], ['french00001', 'remove'],
   ['unsure00001', 'badge'], ['french00002', 'remove']]);
 const filtered = fakeHome();
-applyActions(filtered, actions, 'Non vérifiée');
+applyActions(filtered, actions, 'Unverified');
 const untouched = fakeHome();
-applyActions(untouched, new Map(), 'Non vérifiée');
-const strange = { contents: [{ videoRenderer: null }, 'texte', null, { autre: { contents: [1, 2] } }] };
+applyActions(untouched, new Map(), 'Unverified');
+const strange = { contents: [{ videoRenderer: null }, 'text', null, { other: { contents: [1, 2] } }] };
 const strangeBefore = JSON.stringify(strange);
 applyActions(strange, actions, 'x');
 
-// Découpeur : quelle que soit la taille des paquets, seul le morceau « b » doit changer.
-const stream = '[{"a":"accolade } et \\" guillemet {"}\r\n,{"b":[1,{"c":"]"}]}]';
+// Splitter: whatever the size of the chunks, only piece "b" must change.
+const stream = '[{"a":"brace } and \\" quote {"}\r\n,{"b":[1,{"c":"]"}]}]';
 const split = (size) => {
   const splitter = createSplitter((text) => (JSON.parse(text).b ? '{"b":2}' : text));
   let output = '';
@@ -111,23 +115,50 @@ const split = (size) => {
 const expectedStream = stream.replace('{"b":[1,{"c":"]"}]}', '{"b":2}');
 const single = createSplitter((text) => text.replace('1', '2'));
 
-section('Réponse reçue au fil de l\'eau', [
-  check('Paquets de 1, 3, 7 et 1000 caractères', [1, 3, 7, 1000].map((size) => split(size) === expectedStream),
+section('Streamed answer', [
+  check('Chunks of 1, 3, 7 and 1000 characters', [1, 3, 7, 1000].map((size) => split(size) === expectedStream),
     [true, true, true, true]),
-  check('Réponse sans liste', single.push('{"a":1}') + single.end(), '{"a":2}')
+  check('Answer without a list', single.push('{"a":1}') + single.end(), '{"a":2}')
 ]);
 
-section('Filtrage', [
-  check('Seules les vidéos anglaises et incertaines restent, dans le même ordre',
+section('Filtering', [
+  check('Only English and uncertain videos remain, in the same order',
     readVideos(filtered).map((video) => video.id), ['english0001', 'unsure00001']),
-  check('La rangée vidée disparaît, les Shorts et le chargeur restent', filtered.contents.length, 4),
-  check('Badge seulement sur la vidéo incertaine',
-    filtered.contents.slice(0, 2).map((element) => JSON.stringify(element).includes('Non vérifiée')), [false, true]),
-  check('Sans décision, rien ne change', JSON.stringify(untouched) === JSON.stringify(fakeHome()), true),
-  check('Structure inconnue laissée intacte', JSON.stringify(strange) === strangeBefore, true),
-  check('Badge « Doublée » reconnu', readVideos({ x: [box('dubbed00001',
+  check('The emptied shelf goes away, the Shorts and the loader stay', filtered.contents.length, 4),
+  check('Badge only on the uncertain video',
+    filtered.contents.slice(0, 2).map((element) => JSON.stringify(element).includes('Unverified')), [false, true]),
+  check('Without a decision, nothing changes', JSON.stringify(untouched) === JSON.stringify(fakeHome()), true),
+  check('Unknown structure left untouched', JSON.stringify(strange) === strangeBefore, true),
+  check('"Dubbed" badge recognized', readVideos({ x: [box('dubbed00001',
     [{ badgeViewModel: { iconName: 'PERSON_RADAR_FILLED' } }])] })[0].dubbed, true)
 ]);
 
-document.getElementById('summary').textContent = `${passed} réussis, ${failed} échecs`;
-document.title = `${failed ? 'ÉCHEC' : 'OK'} — ${document.title}`;
+// Shorts: a few fake elements, visible or not depending on the option.
+const page = document.createElement('div');
+page.innerHTML = `
+  <ytd-guide-entry-renderer class="short"><a title="Shorts">Shorts</a></ytd-guide-entry-renderer>
+  <ytd-mini-guide-entry-renderer class="short"><a aria-label="Shorts">Shorts</a></ytd-mini-guide-entry-renderer>
+  <yt-tab-shape class="short" tab-title="Shorts">Shorts</yt-tab-shape>
+  <ytd-rich-section-renderer class="short"><ytm-shorts-lockup-view-model>x</ytm-shorts-lockup-view-model></ytd-rich-section-renderer>
+  <ytd-video-renderer class="short"><a href="/shorts/aaaaaaaaaaa">x</a></ytd-video-renderer>
+  <ytd-guide-entry-renderer><a title="Home">Home</a></ytd-guide-entry-renderer>
+  <yt-tab-shape tab-title="Videos">Videos</yt-tab-shape>
+  <ytd-rich-section-renderer><a href="/watch?v=aaaaaaaaaaa">x</a></ytd-rich-section-renderer>
+  <ytd-video-renderer><a href="/watch?v=aaaaaaaaaaa">x</a></ytd-video-renderer>`;
+document.body.append(page);
+const hiddenCount = (selector) => [...page.querySelectorAll(selector)]
+  .filter((element) => getComputedStyle(element).display === 'none').length;
+const countHidden = () => [hiddenCount(':scope > .short'), hiddenCount(':scope > :not(.short)')];
+hideShorts(true);
+const whenHidden = countHidden();
+hideShorts(false);
+const whenShown = countHidden();
+page.remove();
+
+section('Hide Shorts', [
+  check('Option on: the 5 Shorts elements are hidden, the 4 others stay', whenHidden, [5, 0]),
+  check('Option off: everything is visible', whenShown, [0, 0])
+]);
+
+document.getElementById('summary').textContent = `${passed} passed, ${failed} failed`;
+document.title = `${failed ? 'FAILED' : 'OK'} — ${document.title}`;

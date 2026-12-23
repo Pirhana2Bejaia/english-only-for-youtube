@@ -18,7 +18,8 @@ h1 span { font-weight: 400; color: var(--muted); }
   padding: 12px 0; border-top: 1px solid var(--line); cursor: pointer;
 }
 .main { font-size: 16px; font-weight: 600; }
-small { display: block; color: var(--muted); font-size: 12px; }
+small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
+.row:has(:disabled) { opacity: .5; cursor: default; }
 input[role="switch"] {
   appearance: none; flex: none; position: relative; width: 40px; height: 22px; margin: 0;
   border-radius: 11px; background: var(--muted); cursor: pointer; transition: background .15s;

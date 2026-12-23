@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <title>English Only for YouTube</title>
@@ -9,17 +9,22 @@
   <h1>English Only <span>for YouTube</span></h1>
 
   <label class="row main">
-    <span id="state">Activée</span>
+    <span><span id="state">On</span><small>Turn off to find videos in other languages</small></span>
     <input type="checkbox" role="switch" id="enabled">
   </label>
 
   <label class="row">
-    <span>Mode debug<small>Explique chaque décision dans la console (F12)</small></span>
+    <span>Hide Shorts<small>Removes Shorts and the Shorts button</small></span>
+    <input type="checkbox" role="switch" id="hideShorts">
+  </label>
+
+  <label class="row">
+    <span>Debug mode<small>Explains each decision in the console (F12)</small></span>
     <input type="checkbox" role="switch" id="debug">
   </label>
 
-  <button id="clear" type="button">Vider la mémoire</button>
-  <p id="message" role="status">Agit sur l'accueil, la recherche et les suggestions.</p>
+  <button id="clear" type="button">Clear memory</button>
+  <p id="message" role="status">Works on the home page, search results and suggestions.</p>
 
   <script src="popup.js"></script>
 </body>
