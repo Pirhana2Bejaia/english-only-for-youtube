@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "English Only for YouTube",
+  "version": "0.1.0",
+  "description": "Pour apprendre l'anglais : repère les vidéos YouTube parlées en anglais.",
+  "minimum_chrome_version": "111",
+  "permissions": ["storage"],
+  "action": {
+    "default_title": "English Only for YouTube",
+    "default_popup": "popup/popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["language.js", "youtube.js", "main.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["bridge.js"],
+      "run_at": "document_start"
+    }
+  ]
+}

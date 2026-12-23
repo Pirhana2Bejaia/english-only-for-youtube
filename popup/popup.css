@@ -1,0 +1,39 @@
+:root {
+  color-scheme: light dark;
+  --text: light-dark(#17202b, #edf1f6);
+  --muted: light-dark(#596575, #a3afbd);
+  --line: light-dark(#d9dfe6, #38424e);
+  --back: light-dark(#ffffff, #1a2027);
+  --on: light-dark(#1f6f54, #4fb890);
+}
+* { box-sizing: border-box; }
+body {
+  width: 290px; margin: 0; padding: 16px;
+  font: 14px/1.4 system-ui, sans-serif; color: var(--text); background: var(--back);
+}
+h1 { margin: 0 0 8px; font-size: 16px; }
+h1 span { font-weight: 400; color: var(--muted); }
+.row {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 12px 0; border-top: 1px solid var(--line); cursor: pointer;
+}
+.main { font-size: 16px; font-weight: 600; }
+small { display: block; color: var(--muted); font-size: 12px; }
+input[role="switch"] {
+  appearance: none; flex: none; position: relative; width: 40px; height: 22px; margin: 0;
+  border-radius: 11px; background: var(--muted); cursor: pointer; transition: background .15s;
+}
+input[role="switch"]::after {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px;
+  border-radius: 50%; background: var(--back); transition: transform .15s;
+}
+input[role="switch"]:checked { background: var(--on); }
+input[role="switch"]:checked::after { transform: translateX(18px); }
+button {
+  width: 100%; padding: 8px; font: inherit; color: inherit; cursor: pointer;
+  background: none; border: 1px solid var(--line); border-radius: 6px;
+}
+button:hover { border-color: var(--muted); }
+:focus-visible { outline: 2px solid var(--on); outline-offset: 2px; }
+#message { margin: 12px 0 0; font-size: 12px; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

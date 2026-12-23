@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Tests — English Only for YouTube</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { max-width: 960px; margin: 32px auto; padding: 0 16px; font: 15px/1.5 system-ui, sans-serif; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 24px; }
+    td { padding: 6px 8px; border-top: 1px solid #8886; vertical-align: top; }
+    td:first-child { width: 90px; font-weight: 600; }
+    .ok { color: light-dark(#1f6f54, #4fb890); } .ko { color: light-dark(#b3261e, #ff8a80); }
+  </style>
+</head>
+<body>
+  <h1>Tests</h1>
+  <p id="summary">Chargement…</p>
+  <div id="results"></div>
+  <script src="../language.js"></script>
+  <script src="../youtube.js"></script>
+  <script src="cases.js"></script>
+  <script src="tests.js"></script>
+</body>
+</html>

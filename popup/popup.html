@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>English Only for YouTube</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <h1>English Only <span>for YouTube</span></h1>
+
+  <label class="row main">
+    <span id="state">Activée</span>
+    <input type="checkbox" role="switch" id="enabled">
+  </label>
+
+  <label class="row">
+    <span>Mode debug<small>Explique chaque décision dans la console (F12)</small></span>
+    <input type="checkbox" role="switch" id="debug">
+  </label>
+
+  <button id="clear" type="button">Vider la mémoire</button>
+  <p id="message" role="status">Version de test : aucune vidéo n'est encore retirée.</p>
+
+  <script src="popup.js"></script>
+</body>
+</html>
