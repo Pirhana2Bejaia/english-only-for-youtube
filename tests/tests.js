@@ -1,7 +1,7 @@
 // Lance tous les tests et affiche le résultat dans la page.
 
 const { classifyTitle, classifySpoken } = EOY_Language;
-const { readVideos, readPlayer, findSurface } = EOY_YouTube;
+const { readVideos, readPlayer, findSurface, applyActions } = EOY_YouTube;
 let passed = 0;
 let failed = 0;
 
@@ -65,13 +65,45 @@ function check(name, actual, expected) {
 }
 section('Lecture des données YouTube', [
   check('Deux formats lus, playlist et doublon ignorés', readVideos(list), [
-    { id: 'aaaaaaaaaaa', shownTitle: 'Ancien format' }, { id: 'bbbbbbbbbbb', shownTitle: 'Nouveau format' }]),
+    { id: 'aaaaaaaaaaa', shownTitle: 'Ancien format', dubbed: false },
+    { id: 'bbbbbbbbbbb', shownTitle: 'Nouveau format', dubbed: false }]),
   check('Structure inconnue : aucune vidéo, aucune erreur', readVideos({ x: { y: [1, null, 'z'] } }), []),
   check('Réponse vide : aucune erreur', [readVideos(null), readPlayer({}), readPlayer(null)], [[], null, null]),
   check('Vidéo doublée : original et doublage distingués', readPlayer(dubbed),
     { id: 'ccccccccccc', title: 'Hello', originalAudio: 'en-US', playingAudio: 'fr', autoCaptions: ['en'] }),
   check('Accueil reconnu, page de chaîne ignorée',
     [findSurface('browse', home), findSurface('browse', {})], ['accueil', null])
+]);
+
+// Une fausse page d'accueil : 3 vidéos, une rangée, des Shorts et le chargeur de la suite.
+const box = (id, badges) => ({ richItemRenderer: { content: { lockupViewModel: {
+  contentType: 'LOCKUP_CONTENT_TYPE_VIDEO', contentId: id, metadata: { lockupMetadataViewModel: {
+    title: { content: id }, metadata: { contentMetadataViewModel: { metadataRows: badges ? [{ badges }] : [] } } } } } } } });
+const fakeHome = () => ({ contents: [
+  box('english0001'), box('french00001'), box('unsure00001'),
+  { richSectionRenderer: { content: { richShelfRenderer: { contents: [box('french00002')] } } } },
+  { richSectionRenderer: { content: { richShelfRenderer: { contents: [{ shortsLockupViewModel: {} }] } } } },
+  { continuationItemRenderer: {} }] });
+const actions = new Map([['english0001', 'keep'], ['french00001', 'remove'],
+  ['unsure00001', 'badge'], ['french00002', 'remove']]);
+const filtered = fakeHome();
+applyActions(filtered, actions, 'Non vérifiée');
+const untouched = fakeHome();
+applyActions(untouched, new Map(), 'Non vérifiée');
+const strange = { contents: [{ videoRenderer: null }, 'texte', null, { autre: { contents: [1, 2] } }] };
+const strangeBefore = JSON.stringify(strange);
+applyActions(strange, actions, 'x');
+
+section('Filtrage', [
+  check('Seules les vidéos anglaises et incertaines restent, dans le même ordre',
+    readVideos(filtered).map((video) => video.id), ['english0001', 'unsure00001']),
+  check('La rangée vidée disparaît, les Shorts et le chargeur restent', filtered.contents.length, 4),
+  check('Badge seulement sur la vidéo incertaine',
+    filtered.contents.slice(0, 2).map((element) => JSON.stringify(element).includes('Non vérifiée')), [false, true]),
+  check('Sans décision, rien ne change', JSON.stringify(untouched) === JSON.stringify(fakeHome()), true),
+  check('Structure inconnue laissée intacte', JSON.stringify(strange) === strangeBefore, true),
+  check('Badge « Doublée » reconnu', readVideos({ x: [box('dubbed00001',
+    [{ badgeViewModel: { iconName: 'PERSON_RADAR_FILLED' } }])] })[0].dubbed, true)
 ]);
 
 document.getElementById('summary').textContent = `${passed} réussis, ${failed} échecs`;

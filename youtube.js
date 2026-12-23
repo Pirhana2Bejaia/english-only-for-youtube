@@ -1,8 +1,8 @@
 // youtube.js — Le SEUL fichier qui connaît la structure interne de YouTube.
 // Si YouTube change ses pages, c'est ici (et seulement ici) qu'il faut réparer.
 //
-// Règle de sécurité : on ne fait que LIRE. Chaque lecture est protégée par
-// try/catch : si quelque chose est inattendu, YouTube continue normalement.
+// Règle de sécurité : au moindre imprévu (format inconnu, erreur), on rend à YouTube
+// sa réponse d'origine, sans y toucher.
 
 (function () {
   'use strict';
@@ -41,15 +41,24 @@
   // ---------- Listes de vidéos ----------
 
   // YouTube a deux formats de vignette : l'ancien (videoRenderer) et le nouveau (lockupViewModel).
-  const OLD_ITEMS = new Set(['videoRenderer', 'compactVideoRenderer', 'gridVideoRenderer']);
+  // endScreenVideoRenderer = les suggestions affichées à la fin d'une vidéo.
+  const OLD_ITEMS = new Set(['videoRenderer', 'compactVideoRenderer', 'gridVideoRenderer',
+    'endScreenVideoRenderer']);
+
+  // YouTube marque « Doublée » les vidéos dont la langue d'origine n'est pas la tienne.
+  // On reconnaît l'icône, qui ne change pas avec la langue de l'interface.
+  function isDubbed(value) {
+    const metadata = value.metadata && value.metadata.lockupMetadataViewModel;
+    return JSON.stringify([value.badges, metadata && metadata.metadata]).includes('PERSON_RADAR');
+  }
 
   function readListItem(key, value) {
     if (OLD_ITEMS.has(key) && value.videoId) {
-      return { id: value.videoId, shownTitle: readText(value.title) };
+      return { id: value.videoId, shownTitle: readText(value.title), dubbed: isDubbed(value) };
     }
     if (key === 'lockupViewModel' && value.contentType === 'LOCKUP_CONTENT_TYPE_VIDEO' && value.contentId) {
       const metadata = value.metadata && value.metadata.lockupMetadataViewModel;
-      return { id: value.contentId, shownTitle: readText(metadata && metadata.title) };
+      return { id: value.contentId, shownTitle: readText(metadata && metadata.title), dubbed: isDubbed(value) };
     }
     return null;
   }
@@ -79,6 +88,79 @@
     if (endpoint === 'next') return SUGGESTIONS;
     if (endpoint === 'browse' && isHomeResponse(data)) return HOME;
     return null;
+  }
+
+  // ---------- Filtrage ----------
+
+  // Une case de liste contient soit la vidéo directement, soit une boîte « richItemRenderer ».
+  function findItem(element) {
+    if (!element || typeof element !== 'object') return null;
+    const inside = element.richItemRenderer ? element.richItemRenderer.content : element;
+    for (const key of Object.keys(inside || {})) {
+      const value = inside[key];
+      const item = value && typeof value === 'object' && readListItem(key, value);
+      if (item) return { id: item.id, key, value };
+    }
+    return null;
+  }
+
+  // Le badge utilise le format de YouTube : il s'affiche comme « Nouveau » ou « 4K ».
+  function addBadge({ key, value }, text) {
+    if (key === 'lockupViewModel') {
+      const rows = value.metadata.lockupMetadataViewModel.metadata.contentMetadataViewModel.metadataRows;
+      const badge = { badgeViewModel: { badgeText: text, badgeStyle: 'BADGE_DEFAULT' } };
+      const row = rows.find((candidate) => candidate.badges);
+      if (row) row.badges.push(badge); else rows.push({ badges: [badge] });
+    } else if (key !== 'endScreenVideoRenderer') {
+      value.badges = [...(value.badges || []),
+        { metadataBadgeRenderer: { style: 'BADGE_STYLE_TYPE_SIMPLE', label: text } }];
+    }
+  }
+
+  // Applique les décisions : actions = Map(identifiant -> 'remove' | 'badge' | 'keep').
+  // Une vidéo absente de la Map n'est pas touchée.
+  function applyActions(node, actions, badgeText) {
+    if (!node || typeof node !== 'object') return;
+    for (const key of Object.keys(node)) {
+      const value = node[key];
+      if (!Array.isArray(value)) { applyActions(value, actions, badgeText); continue; }
+      node[key] = value.filter((element) => {
+        const item = findItem(element);
+        if (!item) {
+          // Une rangée (« À la une », etc.) dont toutes les vidéos partent est retirée aussi.
+          const isShelf = element && (element.richSectionRenderer || element.shelfRenderer);
+          const hadVideos = isShelf && readVideos(element).length > 0;
+          applyActions(element, actions, badgeText);
+          return !(hadVideos && readVideos(element).length === 0);
+        }
+        const action = actions.get(item.id);
+        if (action === 'badge') {
+          try { addBadge(item, badgeText); } catch (error) { /* format inconnu : pas de badge */ }
+        }
+        return action !== 'remove';
+      });
+    }
+  }
+
+  // Les listes principales, et la façon dont YouTube y ajoute la suite.
+  const FEEDS = {
+    'browse-feedFEwhat_to_watch': { endpoint: 'browse', answer: 'onResponseReceivedActions' },
+    'search-feed': { endpoint: 'search', answer: 'onResponseReceivedCommands' },
+    'watch-next-feed': { endpoint: 'next', answer: 'onResponseReceivedEndpoints' }
+  };
+
+  function findFeed(data) {
+    let found = null;
+    walk(data, (key, value) => {
+      if (!found && FEEDS[value.targetId] && Array.isArray(value.contents)) found = value;
+      return !found;
+    });
+    return found;
+  }
+
+  function isContinuation(data) {
+    return Object.values(FEEDS).some(({ answer }) => Array.isArray(data[answer]) &&
+      data[answer].some((command) => command.appendContinuationItemsAction));
   }
 
   // ---------- Vidéo en cours de lecture ----------
@@ -128,75 +210,160 @@
 
   // ---------- Écoute de YouTube ----------
 
-  // handlers = { onList({surface, videos}), onPlayer(info), onError(où, erreur) }
-  function listen(handlers) {
-    function receive(endpoint, data) {
+  // handlers :
+  //   isActive()        -> true, false, ou null si les réglages ne sont pas encore connus
+  //   knownActions(videos) -> Map des vidéos déjà en mémoire (réponse immédiate)
+  //   plan(list)        -> promesse d'une Map complète, ou de null pour ne rien changer
+  //   onPlayer(info), onNavigate(), onError(où, erreur)
+  function listen(handlers, badgeText) {
+    const deferred = [];   // premières listes mises en attente
+
+    function receivePlayer(data) {
       try {
-        if (endpoint === 'player') {
-          const info = readPlayer(data);
-          if (info) handlers.onPlayer(info);
-          return;
-        }
-        const surface = findSurface(endpoint, data);
-        if (!surface) return;
-        const videos = readVideos(data);
-        if (videos.length) handlers.onList({ surface, videos });
+        const info = readPlayer(data);
+        if (info) handlers.onPlayer(info);
       } catch (error) {
-        handlers.onError(endpoint, error);
+        handlers.onError('lecteur', error);
       }
     }
 
-    // 1. Première page : YouTube range ses données dans deux variables globales.
-    function watchVariable(name, getEndpoint) {
+    // --- 1. Première page ---
+    // YouTube lit ses données ~25 ms après les avoir reçues : trop tôt pour vérifier les titres.
+    // On lui donne donc une liste « en cours de chargement ». Quand il demande la suite,
+    // on répond nous-mêmes avec la vraie liste, déjà filtrée. Aucune requête en plus.
+    function handleFirstPage(data) {
+      const active = handlers.isActive();
+      if (active === false) return;
+      const endpoint = { '/results': 'search', '/watch': 'next', '/': 'browse' }[location.pathname];
+      const surface = endpoint && findSurface(endpoint, data);
+      if (!surface) return;
+      const videos = readVideos(data);
+      if (!videos.length) return;
+
+      const known = active ? handlers.knownActions(videos) : new Map();
+      const feed = findFeed(data);
+      const loader = feed && feed.contents.find((element) => element.continuationItemRenderer);
+      const waiting = feed ? readVideos(feed.contents).filter((video) => !known.has(video.id)) : [];
+
+      if (loader && (waiting.length || !active)) {
+        const { endpoint: feedEndpoint, answer } = FEEDS[feed.targetId];
+        const token = `EOY${Date.now()}${Math.random().toString(36).slice(2)}`;
+        const fakeLoader = structuredClone(loader);
+        fakeLoader.continuationItemRenderer.continuationEndpoint.continuationCommand.token = token;
+        const items = { contents: feed.contents };
+        const targetId = feed.targetId;
+        const response = handlers.plan({ surface, videos: readVideos(items), isContinuation: false })
+          .then((actions) => { if (actions) applyActions(items, actions, badgeText); })
+          .catch((error) => handlers.onError('première liste', error))
+          .then(() => ({
+            responseContext: data.responseContext,
+            [answer]: [{ appendContinuationItemsAction: { continuationItems: items.contents, targetId } }]
+          }));
+        feed.contents = [fakeLoader];
+        deferred.push({ endpoint: feedEndpoint, token, response });
+      } else if (active) {
+        handlers.plan({ surface, videos, isContinuation: false })   // tout est connu : pour la console
+          .catch((error) => handlers.onError('première liste', error));
+      }
+      if (known.size) applyActions(data, known, badgeText);
+    }
+
+    function watchVariable(name, receive) {
       let stored = window[name];
-      if (stored) receive(getEndpoint(), stored);
+      if (stored) receive(stored);
       Object.defineProperty(window, name, {
         configurable: true,
         enumerable: true,
         get: () => stored,
         set: (value) => {
           stored = value;
-          if (value) receive(getEndpoint(), value);
+          if (value) receive(value);
         }
       });
     }
     try {
-      watchVariable('ytInitialData', () => {
-        if (location.pathname === '/results') return 'search';
-        if (location.pathname === '/watch') return 'next';
-        return 'browse';
+      watchVariable('ytInitialData', (data) => {
+        try { handleFirstPage(data); } catch (error) { handlers.onError('première page', error); }
       });
-      watchVariable('ytInitialPlayerResponse', () => 'player');
+      watchVariable('ytInitialPlayerResponse', receivePlayer);
     } catch (error) {
       handlers.onError('première page', error);
     }
 
-    // 2. Navigation et défilement : YouTube utilise fetch. On lit une COPIE de la réponse.
+    // --- 2. Navigation et défilement ---
+    function toResponse(data, original) {
+      const response = new Response(JSON.stringify(data), original
+        ? { status: original.status, statusText: original.statusText, headers: original.headers }
+        : { status: 200, headers: { 'Content-Type': 'application/json; charset=UTF-8' } });
+      if (original) Object.defineProperty(response, 'url', { value: original.url });
+      return response;
+    }
+
+    // YouTube compresse ses demandes : on décompresse une copie pour reconnaître notre jeton.
+    async function readBody(input, init) {
+      const body = new Request(input, init).body;
+      if (!body) return '';
+      const bytes = new Uint8Array(await new Response(body).arrayBuffer());
+      const isGzip = bytes[0] === 0x1f && bytes[1] === 0x8b;
+      const stream = new Blob([bytes]).stream();
+      return new Response(isGzip ? stream.pipeThrough(new DecompressionStream('gzip')) : stream).text();
+    }
+
+    async function takeDeferred(endpoint, bodyText) {
+      const text = await bodyText;
+      const index = deferred.findIndex((entry) => entry.endpoint === endpoint && text.includes(entry.token));
+      return index === -1 ? null : deferred.splice(index, 1)[0];
+    }
+
+    async function fetchList(endpoint, self, args) {
+      if (deferred.some((entry) => entry.endpoint === endpoint)) {
+        const copy = args[0] instanceof Request ? args[0].clone() : args[0];
+        try {
+          const entry = await takeDeferred(endpoint, readBody(copy, args[1]));
+          if (entry) return toResponse(await entry.response);
+        } catch (error) {
+          handlers.onError('liste en attente', error);
+        }
+      }
+      const response = await originalFetch.apply(self, args);
+      if (!response.ok || handlers.isActive() === false) return response;
+      try {
+        const data = await response.clone().json();
+        const surface = findSurface(endpoint, data);
+        const videos = surface ? readVideos(data) : [];
+        if (!videos.length) return response;
+        const actions = await handlers.plan({ surface, videos, isContinuation: isContinuation(data) });
+        if (!actions) return response;
+        applyActions(data, actions, badgeText);
+        return toResponse(data, response);
+      } catch (error) {
+        handlers.onError(endpoint, error);
+        return response;
+      }
+    }
+
     window.fetch = function (input) {
-      const promise = originalFetch.apply(this, arguments);
+      let match = null;
       try {
         const address = typeof input === 'string' ? input : (input && (input.url || String(input)));
         const url = new URL(address, location.href);
-        const match = url.origin === location.origin && url.pathname.match(API);
-        if (match) {
-          promise.then((response) => {
-            if (!response.ok) return null;
-            return response.clone().json().then((data) => receive(match[1], data));
-          }).catch(() => { /* requête annulée ou illisible : on ignore */ });
-        }
-      } catch (error) {
-        handlers.onError('fetch', error);
-      }
+        match = url.origin === location.origin && url.pathname.match(API);
+      } catch (error) { /* adresse illisible : ce n'est pas pour nous */ }
+      if (!match) return originalFetch.apply(this, arguments);
+      if (match[1] !== 'player') return fetchList(match[1], this, [...arguments]);
+
+      const promise = originalFetch.apply(this, arguments);
+      promise.then((response) => (response.ok ? response.clone().json().then(receivePlayer) : null))
+        .catch(() => { /* requête annulée ou illisible : on ignore */ });
       return promise;
     };
 
-    // 3. Filet de sécurité : après un changement de page, on demande au lecteur ce qu'il joue.
+    // --- 3. Changement de page ---
+    document.addEventListener('yt-navigate-start', () => handlers.onNavigate());
     document.addEventListener('yt-navigate-finish', () => {
       if (location.pathname !== '/watch') return;
       const player = document.getElementById('movie_player');
-      if (player && typeof player.getPlayerResponse === 'function') {
-        receive('player', player.getPlayerResponse());
-      }
+      if (player && typeof player.getPlayerResponse === 'function') receivePlayer(player.getPlayerResponse());
     });
   }
 
@@ -218,5 +385,5 @@
     return data.title ? { title: data.title } : { missing: true };
   }
 
-  globalThis.EOY_YouTube = { listen, fetchOriginalTitle, currentVideoId, readVideos, readPlayer, findSurface };
+  globalThis.EOY_YouTube = { listen, fetchOriginalTitle, currentVideoId, readVideos, readPlayer, findSurface, applyActions };
 })();

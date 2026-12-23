@@ -57,6 +57,7 @@ const TITLE_CASES = {
     ['BÊTISIER : FAIRE UN 2EME ALBUM - MISTER V', ['other']],
     ['Derniers réglages avant la retraite de Jake Paul.', ['other']],
     ['the art of becoming disgustingly locked in (even if you\'re a lazy student)', ['english']],
+    ['40 INCONNUS essaient de nous impressionner (ft Seb Sofyan)', ['other']],
     ['BEST OF 2026', ['uncertain']],
     ['Xu Xin at 17', ['uncertain']],
     ['TABLETENNIS YELLOW CARDS COMPILATION #19', ['uncertain']]

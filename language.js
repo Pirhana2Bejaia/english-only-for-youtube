@@ -88,7 +88,7 @@
     réagit réagis réaction raconte explique expliqué secret secrets débat enquête reportage émission santé argent
     apprendre comprendre meurtre guerre école travail nuit semaine mois année années petite petits grande
     vulgarisation scientifique bêtisier astuces remplacé téléphone personnes répondent pires cours voyage japon chine espagne commencer
-    seule seul moi parfait nourriture`.split(/\s+/));
+    seule seul moi parfait nourriture inconnu inconnus essaie essaient rediffusion partie horreur`.split(/\s+/));
 
   // Beaucoup de mots en -ing sont anglais, sauf ceux que le français a empruntés.
   const BORROWED_ING = new Set(`gaming shopping camping parking marketing streaming training casting coaching meeting

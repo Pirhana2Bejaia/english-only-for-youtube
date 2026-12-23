@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "English Only for YouTube",
-  "version": "0.1.1",
-  "description": "Pour apprendre l'anglais : repère les vidéos YouTube parlées en anglais.",
+  "version": "0.2.0",
+  "description": "Pour apprendre l'anglais : YouTube ne montre que des vidéos en anglais.",
   "minimum_chrome_version": "111",
   "permissions": ["storage"],
   "action": {
@@ -12,7 +12,7 @@
   "content_scripts": [
     {
       "matches": ["https://www.youtube.com/*"],
-      "js": ["language.js", "youtube.js", "main.js"],
+      "js": ["language.js", "youtube.js", "ui.js", "main.js"],
       "run_at": "document_start",
       "world": "MAIN"
     },
