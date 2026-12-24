@@ -36,6 +36,14 @@ It never changes your YouTube settings.
 
 ## Install
 
+**[Install it from the Chrome Web Store](https://chromewebstore.google.com/detail/english-only-for-youtube/fkdfchndhanaffkmidlgflcabiggkbmm)**. It also works in Edge: if Edge asks,
+allow extensions from other stores.
+
+A start page opens and explains how to get more English recommendations. Then reload the YouTube tabs
+that were already open (**F5**).
+
+### Install from the source code
+
 1. On the GitHub page, click **Code**, then **Download ZIP**. Extract the file, and keep the folder:
    the browser needs it.
 2. Open `chrome://extensions` (or `edge://extensions`).
